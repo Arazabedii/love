@@ -1,0 +1,38 @@
+{
+  "name": "love-couples-pwa",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Love — A bespoke, two-way, four-language private couples PWA for Araz & Faezeh",
+  "scripts": {
+    "dev": "vite",
+    "start:lan": "vite --host --port 5173",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "deploy:firebase": "npm run build && npx firebase deploy --only hosting,firestore:rules,storage"
+  },
+  "dependencies": {
+    "@google/genai": "^1.0.0",
+    "@types/three": "^0.187.0",
+    "firebase": "^13.5.1",
+    "framer-motion": "^12.6.3",
+    "leaflet": "^1.9.4",
+    "lucide-react": "^0.487.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/leaflet": "^1.9.16",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "firebase-tools": "^16.0.1",
+    "postcss": "^8.5.3",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.2"
+  }
+}

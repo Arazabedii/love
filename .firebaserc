@@ -1,0 +1,14 @@
+{
+  "projects": {
+    "default": "love-space-araz"
+  },
+  "targets": {
+    "love-space-araz": {
+      "hosting": {
+        "primary": [
+          "stayhalo"
+        ]
+      }
+    }
+  }
+}

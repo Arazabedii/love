@@ -1,0 +1,33 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isSpaceMember(spaceId) {
+      return isSignedIn()
+        && firestore.exists(/databases/(default)/documents/spaces/$(spaceId))
+        && request.auth.uid in firestore.get(/databases/(default)/documents/spaces/$(spaceId)).data.members;
+    }
+
+    match /spaces/{spaceId}/photos/{fileName} {
+      allow read: if isSpaceMember(spaceId);
+      allow write: if isSpaceMember(spaceId)
+        && request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|jpg|png|webp|gif|heic|heif)');
+    }
+
+    match /spaces/{spaceId}/audio/{fileName} {
+      allow read: if isSpaceMember(spaceId);
+      allow write: if isSpaceMember(spaceId)
+        && request.resource.size < 15 * 1024 * 1024
+        && request.resource.contentType.matches('audio/.*');
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

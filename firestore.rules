@@ -1,0 +1,935 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (V2 Architecture)
+// ===============================================================
+//
+// Private couples PWA ("LOVE") — Cloud Firestore Security Rules prototype.
+// Supports Google Auth & Email Auth, public-safe @username search,
+// connection requests, deterministic 2-member space pairing, real-time
+// private chat, and shared space subcollections.
+//
+// Collection: users/{uid}
+//   - get: Owner (auth.uid == uid), OR paired partner who shares the same
+//          spaceId in spaces/{resource.data.spaceId} (with exists() guard).
+//   - list: Denied (prevents email/user enumeration).
+//   - create / delete: Owner only.
+//   - update: Owner only; OR receiver accepting a valid pending
+//             connectionRequests/{uid}_{auth.uid} doc addressed to them
+//             (updating ONLY spaceId and partnerUid inside the pairing batch).
+//   Fields:
+//     - uid: string (required, immutable, must equal {uid})
+//     - username: string (required, 0..40 chars; empty string before claim)
+//     - displayName: string (required, 1..80 chars)
+//     - email: string | null (optional, valid email format, <= 254 chars)
+//     - photoUrl: string | null (optional, http/https or data:image, <= 700000 chars)
+//     - avatarGradient: string (optional, <= 200 chars)
+//     - spaceId: string | null (optional, <= 260 chars)
+//     - partnerUid: string | null (optional, <= 128 chars)
+//     - preferredLang: 'en' | 'fa' | 'it' | 'tr' (optional)
+//     - bio: string | null (optional, <= 240 chars)
+//     - birthday: string | null (optional, <= 20 chars)
+//     - city: string | null (optional, <= 80 chars)
+//     - loveLanguage: string | null (optional, <= 40 chars)
+//     - favoriteSong: string | null (optional, <= 120 chars)
+//     - favoriteDrink: string | null (optional, <= 80 chars)
+//     - favoriteFlower: string | null (optional, <= 80 chars)
+//     - statusQuote: string | null (optional, <= 160 chars)
+//     - theme: 'aurora' | 'pearl' | 'sapphire' | 'emerald' | 'sunset' | 'sakura' | 'champagne' | 'cashmere' | 'espresso' | null (optional)
+//     - sceneModel: 'crystal' | 'heart' | 'galaxy' | 'planet' | 'lotus' | 'prism' | null (optional)
+//     - createdAt: int (ms) | timestamp (required, immutable)
+//     - updatedAt: int (ms) | timestamp (optional)
+//
+// Subcollection: users/{uid}/private/ai
+//   - read / create / update / delete: Owner only (auth.uid == uid) and docId == 'ai'.
+//   Fields:
+//     - geminiKey: string | null (optional, <= 256 chars)
+//     - updatedAt: int (ms) | timestamp | null (optional)
+//
+// Collection: usernames/{username}
+//   Public-safe search directory — STRICTLY NO email or PII allowed.
+//   - get: Authenticated users only.
+//   - list: Authenticated users only with query limit <= 20.
+//   - create: Authenticated user claiming an unclaimed handle for their own uid.
+//   - update / delete: Owning uid only.
+//   Fields (strictly allow-listed):
+//     - uid: string (required, immutable, must equal auth.uid)
+//     - username: string (required, 3..40 chars, must match {username}, immutable)
+//     - displayName: string (required, 1..80 chars)
+//     - photoUrl: string | null (optional, http/https or data:image, <= 700000 chars)
+//     - avatarGradient: string (optional, <= 200 chars)
+//     - createdAt: int (ms) | timestamp (required, immutable)
+//
+// Collection: connectionRequests/{reqId}
+//   Document ID: `${fromUid}_${toUid}`
+//   - get / list: Authenticated sender (fromUid) or receiver (toUid).
+//   - create: Authenticated sender with status == 'pending' and fromUid != toUid.
+//   - update: Receiver only, transitioning status from 'pending' to
+//             'accepted' or 'declined' (plus updatedAt).
+//   - delete: Sender or receiver.
+//   Fields:
+//     - id: string (optional, must match {reqId}, <= 260 chars)
+//     - fromUid: string (required, immutable, <= 128 chars)
+//     - fromUsername: string (required, immutable, 1..40 chars)
+//     - fromDisplayName: string (required, immutable, 1..80 chars)
+//     - fromPhotoUrl: string | null (optional, immutable, <= 700000 chars)
+//     - fromGradient: string (optional, immutable, <= 200 chars)
+//     - toUid: string (required, immutable, <= 128 chars)
+//     - toUsername: string (required, immutable, 1..40 chars)
+//     - toDisplayName: string (required, immutable, 1..80 chars)
+//     - note: string | null (optional, immutable, <= 500 chars)
+//     - status: 'pending' | 'accepted' | 'declined' (required)
+//     - createdAt: int (ms) | timestamp (required, immutable)
+//     - updatedAt: int (ms) | timestamp (required)
+//
+// Collection: spaces/{spaceId}
+//   - read: Authenticated members only (auth.uid in resource.data.members).
+//   - create: Authenticated user creating a 2-member space containing auth.uid.
+//   - update: Authenticated members only; existing members cannot be removed or changed.
+//   - delete: Denied.
+//   Fields:
+//     - spaceId: string (optional, must match {spaceId}, <= 260 chars, immutable)
+//     - members: list<string> (required, exactly 2 distinct UIDs, immutable)
+//     - memberProfiles: map<uid, PublicUserCard> (optional, <= 2 entries)
+//     - anniversaryDate: string (optional, <= 20 chars)
+//     - coupleTitle: string | null (optional, <= 100 chars)
+//     - coupleMotto: string | null (optional, <= 200 chars)
+//     - coverPhotoUrl: string | null (optional, http/https or data:image, <= 700000 chars)
+//     - weatherLocation: map { city, lat, lng } (optional)
+//     - latestDrop: map { imageUrl, caption?, authorUid, createdAt } | null (optional)
+//     - createdAt: int (ms) | timestamp (optional, immutable)
+//     - updatedAt: int (ms) | timestamp (optional)
+//
+// Subcollection: spaces/{spaceId}/private/ai
+//   - read / create / update / delete: Space members only and docId == 'ai'.
+//   Fields:
+//     - geminiKey: string | null (optional, <= 256 chars)
+//     - memoryNotes: list (optional, <= 30 items)
+//     - updatedAt: int (ms) | timestamp | null (optional)
+//
+// Subcollection: spaces/{spaceId}/live/canvas
+//   - read / create / update / delete: Space members only and docId == 'canvas'.
+//   Fields:
+//     - strokes: list (required, <= 120 items)
+//     - updatedBy: string (required, must equal auth.uid)
+//     - updatedAt: int (ms) | timestamp (required)
+//
+// Subcollections under spaces/{spaceId}/{subcollection}/{docId}:
+//   messages, dailyQuestions, envelopes, watchList, coupons, dateMatch,
+//   mixtape, memories, gratitudeJar, softLandings, issues, presence, live.
+//   - read / update / delete: Strictly authenticated space members.
+//   - create: Authenticated space members (uses existsAfter/getAfter so initial
+//             pairing writeBatch can seed space + starter docs atomically).
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------------------------------------------------------------
+    // Helper Functions
+    // ---------------------------------------------------------------
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && resource.data.uid == request.auth.uid;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, allowed) {
+      return data.keys().hasOnly(allowed);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidId(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    function isValidTimeValue(val) {
+      return val is timestamp
+        || (val is int && val >= 0 && val <= 4102444800000);
+    }
+
+    function isValidOptionalTime(data, field) {
+      return !(field in data)
+        || data[field] == null
+        || isValidTimeValue(data[field]);
+    }
+
+    function isValidOptionalLang(data, field) {
+      return !(field in data) || data[field] in ['en', 'fa', 'it', 'tr'];
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() <= 254
+        && email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isValidOptionalEmail(data, field) {
+      return !(field in data) || data[field] == null || isValidEmail(data[field]);
+    }
+
+    function isValidHttpUrl(url) {
+      return url is string
+        && url.size() <= 2048
+        && (url.size() == 0 || url.matches('^https?://.*'));
+    }
+
+    function isValidOptionalHttpUrl(data, field) {
+      return !(field in data) || data[field] == null || isValidHttpUrl(data[field]);
+    }
+
+    function isValidMediaUrl(url, isImage) {
+      return url is string
+        && url.size() <= 700000
+        && (url.size() == 0
+            || url.matches('^https?://.*')
+            || (isImage && url.matches('^data:image/(png|jpeg|jpg|webp|gif|avif);base64,[A-Za-z0-9+/=]+$'))
+            || (isImage && url.matches('^\\./photos/[a-zA-Z0-9._-]+\\.(png|jpg|jpeg|webp)$'))
+            || (!isImage && url.matches('^data:audio/(webm|ogg|wav|mpeg|mp3|mp4|m4a|aac|x-m4a)(;codecs=[A-Za-z0-9._-]+)?;base64,[A-Za-z0-9+/=]+$')));
+    }
+
+    function isValidOptionalMediaUrl(data, field, isImage) {
+      return !(field in data)
+        || data[field] == null
+        || isValidMediaUrl(data[field], isImage);
+    }
+
+    function isValidTranslations(data) {
+      return !('translations' in data)
+        || data.translations == null
+        || (data.translations is map
+            && data.translations.keys().hasOnly(['en', 'fa', 'it', 'tr']));
+    }
+
+    function isValidStringList(val, maxSize) {
+      return val is list && val.size() <= maxSize;
+    }
+
+    function isCreatedAtImmutable() {
+      return !('createdAt' in resource.data)
+        || (('createdAt' in request.resource.data)
+            && request.resource.data.createdAt == resource.data.createdAt);
+    }
+
+    function isSpaceMember(spaceId) {
+      return isAuthenticated()
+        && isValidId(spaceId, 260)
+        && exists(/databases/$(database)/documents/spaces/$(spaceId))
+        && get(/databases/$(database)/documents/spaces/$(spaceId)).data.members is list
+        && request.auth.uid in get(/databases/$(database)/documents/spaces/$(spaceId)).data.members;
+    }
+
+    // Allows atomic writeBatch creation of spaces/{spaceId} + initial starter
+    // subcollection documents while still enforcing authenticated membership.
+    function isSpaceMemberAfter(spaceId) {
+      return isAuthenticated()
+        && isValidId(spaceId, 260)
+        && existsAfter(/databases/$(database)/documents/spaces/$(spaceId))
+        && getAfter(/databases/$(database)/documents/spaces/$(spaceId)).data.members is list
+        && request.auth.uid in getAfter(/databases/$(database)/documents/spaces/$(spaceId)).data.members;
+    }
+
+    function isSpaceMemberOrAfter(spaceId) {
+      return isSpaceMember(spaceId) || isSpaceMemberAfter(spaceId);
+    }
+
+    function getSpaceMembersAfter(spaceId) {
+      return getAfter(/databases/$(database)/documents/spaces/$(spaceId)).data.members;
+    }
+
+    // ---------------------------------------------------------------
+    // Domain Validators (called on BOTH create and update)
+    // ---------------------------------------------------------------
+
+    function isValidUser(data, uid) {
+      return hasOnlyAllowedFields(data, [
+          'uid', 'username', 'displayName', 'email', 'photoUrl',
+          'avatarGradient', 'spaceId', 'partnerUid', 'preferredLang',
+          'bio', 'birthday', 'city', 'loveLanguage', 'favoriteSong',
+          'favoriteDrink', 'favoriteFlower', 'statusQuote', 'theme', 'sceneModel',
+          'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['uid', 'username', 'displayName', 'createdAt'])
+        && data.uid == uid
+        && data.username is string && data.username.size() <= 40
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && isValidOptionalEmail(data, 'email')
+        && isValidOptionalMediaUrl(data, 'photoUrl', true)
+        && isValidOptionalString(data, 'avatarGradient', 200)
+        && isValidOptionalString(data, 'spaceId', 260)
+        && isValidOptionalString(data, 'partnerUid', 128)
+        && isValidOptionalLang(data, 'preferredLang')
+        && isValidOptionalString(data, 'bio', 240)
+        && isValidOptionalString(data, 'birthday', 20)
+        && isValidOptionalString(data, 'city', 80)
+        && isValidOptionalString(data, 'loveLanguage', 40)
+        && isValidOptionalString(data, 'favoriteSong', 120)
+        && isValidOptionalString(data, 'favoriteDrink', 80)
+        && isValidOptionalString(data, 'favoriteFlower', 80)
+        && isValidOptionalString(data, 'statusQuote', 160)
+        && (!('theme' in data) || data.theme == null || data.theme in ['aurora', 'pearl', 'sapphire', 'emerald', 'sunset', 'sakura', 'champagne', 'cashmere', 'espresso'])
+        && (!('sceneModel' in data) || data.sceneModel == null || data.sceneModel in ['crystal', 'heart', 'galaxy', 'planet', 'lotus', 'prism'])
+        && isValidTimeValue(data.createdAt)
+        && isValidOptionalTime(data, 'updatedAt');
+    }
+
+    function isPairingAcceptanceUpdate(uid) {
+      let reqPath = /databases/$(database)/documents/connectionRequests/$(uid + '_' + request.auth.uid);
+      return isAuthenticated()
+        && uid != request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['spaceId', 'partnerUid'])
+        && request.resource.data.partnerUid == request.auth.uid
+        && isValidId(request.resource.data.spaceId, 260)
+        && exists(reqPath)
+        && get(reqPath).data.fromUid == uid
+        && get(reqPath).data.toUid == request.auth.uid
+        && get(reqPath).data.status == 'pending'
+        && existsAfter(reqPath)
+        && getAfter(reqPath).data.status == 'accepted'
+        && existsAfter(/databases/$(database)/documents/spaces/$(request.resource.data.spaceId))
+        && getAfter(/databases/$(database)/documents/spaces/$(request.resource.data.spaceId)).data.members is list
+        && getAfter(/databases/$(database)/documents/spaces/$(request.resource.data.spaceId)).data.members.size() == 2
+        && getAfter(/databases/$(database)/documents/spaces/$(request.resource.data.spaceId)).data.members.hasAll([uid, request.auth.uid]);
+    }
+
+    function isPartnerUnpairUpdate(uid) {
+      return isAuthenticated()
+        && uid != request.auth.uid
+        && 'partnerUid' in resource.data
+        && resource.data.partnerUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['spaceId', 'partnerUid'])
+        && request.resource.data.spaceId == null
+        && request.resource.data.partnerUid == null;
+    }
+
+    // Strictly NO email or PII fields permitted in usernames/{username}.
+    function isValidUsernameDoc(data, username) {
+      return hasOnlyAllowedFields(data, [
+          'uid', 'username', 'displayName', 'photoUrl', 'avatarGradient', 'createdAt'
+        ])
+        && hasRequiredFields(data, ['uid', 'username', 'displayName', 'createdAt'])
+        && isValidId(data.uid, 128)
+        && username.size() >= 3 && username.size() <= 40
+        && data.username == username
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && isValidOptionalMediaUrl(data, 'photoUrl', true)
+        && isValidOptionalString(data, 'avatarGradient', 200)
+        && isValidTimeValue(data.createdAt);
+    }
+
+    function isValidConnectionRequest(data, reqId) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'fromUid', 'fromUsername', 'fromDisplayName', 'fromPhotoUrl',
+          'fromGradient', 'toUid', 'toUsername', 'toDisplayName', 'note',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'fromUid', 'fromUsername', 'fromDisplayName',
+          'toUid', 'toUsername', 'toDisplayName',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && (!('id' in data) || data.id == reqId)
+        && isValidId(data.fromUid, 128)
+        && isValidId(data.toUid, 128)
+        && data.fromUid != data.toUid
+        && reqId == data.fromUid + '_' + data.toUid
+        && data.fromUsername is string && data.fromUsername.size() >= 1 && data.fromUsername.size() <= 40
+        && data.fromDisplayName is string && data.fromDisplayName.size() >= 1 && data.fromDisplayName.size() <= 80
+        && isValidOptionalMediaUrl(data, 'fromPhotoUrl', true)
+        && isValidOptionalString(data, 'fromGradient', 200)
+        && data.toUsername is string && data.toUsername.size() >= 1 && data.toUsername.size() <= 40
+        && data.toDisplayName is string && data.toDisplayName.size() >= 1 && data.toDisplayName.size() <= 80
+        && isValidOptionalString(data, 'note', 500)
+        && data.status in ['pending', 'accepted', 'declined']
+        && isValidTimeValue(data.createdAt)
+        && isValidTimeValue(data.updatedAt);
+    }
+
+    function isValidSpace(data, spaceId) {
+      return hasOnlyAllowedFields(data, [
+          'spaceId', 'members', 'memberProfiles',
+          'anniversaryDate', 'coupleTitle', 'coupleMotto', 'coverPhotoUrl',
+          'weatherLocation', 'latestDrop', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['members'])
+        && (!('spaceId' in data) || data.spaceId == spaceId)
+        && data.members is list
+        && data.members.size() == 2
+        && isValidId(data.members[0], 128)
+        && isValidId(data.members[1], 128)
+        && data.members[0] != data.members[1]
+        && (!('memberProfiles' in data)
+            || (data.memberProfiles is map
+                && data.memberProfiles.size() <= 2
+                && data.memberProfiles.keys().hasOnly(data.members)))
+        && isValidOptionalString(data, 'anniversaryDate', 20)
+        && isValidOptionalString(data, 'coupleTitle', 100)
+        && isValidOptionalString(data, 'coupleMotto', 200)
+        && isValidOptionalMediaUrl(data, 'coverPhotoUrl', true)
+        && (!('weatherLocation' in data)
+            || (data.weatherLocation is map
+                && data.weatherLocation.keys().hasOnly(['city', 'lat', 'lng'])
+                && data.weatherLocation.city is string && data.weatherLocation.city.size() <= 100
+                && data.weatherLocation.lat is number && data.weatherLocation.lat >= -90 && data.weatherLocation.lat <= 90
+                && data.weatherLocation.lng is number && data.weatherLocation.lng >= -180 && data.weatherLocation.lng <= 180))
+        && (!('latestDrop' in data)
+            || data.latestDrop == null
+            || (data.latestDrop is map
+                && hasOnlyAllowedFields(data.latestDrop, ['imageUrl', 'caption', 'authorUid', 'createdAt'])
+                && hasRequiredFields(data.latestDrop, ['imageUrl', 'authorUid', 'createdAt'])
+                && isValidMediaUrl(data.latestDrop.imageUrl, true)
+                && isValidOptionalString(data.latestDrop, 'caption', 160)
+                && isValidId(data.latestDrop.authorUid, 128)
+                && data.latestDrop.authorUid in data.members
+                && isValidTimeValue(data.latestDrop.createdAt)))
+        && isValidOptionalTime(data, 'createdAt')
+        && isValidOptionalTime(data, 'updatedAt');
+    }
+
+    // ---------------------------------------------------------------
+    // Space Subcollection Validators
+    // ---------------------------------------------------------------
+
+    function isValidChatMessage(data, spaceId) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'senderUid', 'type', 'text', 'mediaUrl', 'audioDurationSec',
+          'refId', 'refTitle', 'refSubtitle', 'replyToId', 'replyToText',
+          'reactions', 'readBy', 'translations', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['senderUid', 'type', 'text', 'reactions', 'readBy', 'createdAt'])
+        && isValidOptionalString(data, 'id', 128)
+        && isValidId(data.senderUid, 128)
+        && data.type in ['text', 'photo', 'voice', 'letter', 'capsule', 'coupon', 'memory', 'song', 'pulse']
+        && data.text is string && data.text.size() <= 10000
+        && (!('mediaUrl' in data)
+            || data.mediaUrl == null
+            || (data.type == 'voice' && isValidOptionalMediaUrl(data, 'mediaUrl', false))
+            || (data.type != 'voice' && isValidOptionalMediaUrl(data, 'mediaUrl', true)))
+        && (!('audioDurationSec' in data) || data.audioDurationSec == null || (data.audioDurationSec is number && data.audioDurationSec >= 0 && data.audioDurationSec <= 3600))
+        && isValidOptionalString(data, 'refId', 128)
+        && isValidOptionalString(data, 'refTitle', 300)
+        && isValidOptionalString(data, 'refSubtitle', 500)
+        && isValidOptionalString(data, 'replyToId', 128)
+        && isValidOptionalString(data, 'replyToText', 1000)
+        && data.reactions is map && data.reactions.size() <= 2
+        && data.reactions.keys().hasOnly(getSpaceMembersAfter(spaceId))
+        && isValidStringList(data.readBy, 2)
+        && data.readBy.hasOnly(getSpaceMembersAfter(spaceId))
+        && isValidTranslations(data)
+        && isValidTimeValue(data.createdAt)
+        && isValidOptionalTime(data, 'updatedAt');
+    }
+
+    function isValidDailyQuestion(data, spaceId) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'prompt', 'answers', 'unlocked', 'createdAt', 'updatedAt'
+        ])
+        && isValidOptionalString(data, 'id', 128)
+        && (!('prompt' in data) || (data.prompt is map && data.prompt.keys().hasOnly(['en', 'fa', 'it', 'tr'])))
+        && (!('answers' in data)
+            || (data.answers is map
+                && data.answers.size() <= 2
+                && data.answers.keys().hasOnly(getSpaceMembersAfter(spaceId))))
+        && isValidOptionalBool(data, 'unlocked')
+        && isValidOptionalTime(data, 'createdAt')
+        && isValidOptionalTime(data, 'updatedAt');
+    }
+
+    function isValidEnvelope(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'authorUid', 'recipientUid', 'type', 'unlockDate', 'unlockOnRain',
+          'title', 'subtitle', 'body', 'translations', 'audioUrl',
+          'audioDurationSec', 'readAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidOptionalString(data, 'id', 128)
+        && isValidOptionalString(data, 'authorUid', 128)
+        && isValidOptionalString(data, 'recipientUid', 128)
+        && (!('type' in data) || data.type in ['openWhen', 'capsule'])
+        && isValidOptionalString(data, 'unlockDate', 20)
+        && isValidOptionalBool(data, 'unlockOnRain')
+        && isValidOptionalString(data, 'title', 200)
+        && isValidOptionalString(data, 'subtitle', 300)
+        && isValidOptionalString(data, 'body', 20000)
+        && isValidTranslations(data)
+        && isValidOptionalMediaUrl(data, 'audioUrl', false)
+        && (!('audioDurationSec' in data) || data.audioDurationSec == null || (data.audioDurationSec is number && data.audioDurationSec >= 0 && data.audioDurationSec <= 3600))
+        && isValidOptionalTime(data, 'readAt')
+        && isValidOptionalTime(data, 'createdAt')
+        && isValidOptionalTime(data, 'updatedAt');
+    }
+
+    function isValidWatchItem(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'title', 'url', 'category', 'durationLabel', 'note',
+          'addedByUid', 'isPriority', 'watched', 'reaction',
+          'translations', 'createdAt', 'updatedAt'
+        ])
+        && isValidOptionalString(data, 'id', 128)
+        && isValidOptionalString(data, 'title', 300)
+        && isValidOptionalHttpUrl(data, 'url')
+        && (!('category' in data) || data.category in ['shortClip', 'movie', 'documentary', 'animation', 'reel'])
+        && isValidOptionalString(data, 'durationLabel', 60)
+        && isValidOptionalString(data, 'note', 2000)
+        && isValidOptionalString(data, 'addedByUid', 128)
+        && isValidOptionalBool(data, 'isPriority')
+        && isValidOptionalBool(data, 'watched')
+        && (!('reaction' in data) || data.reaction == null || data.reaction in ['loved', 'cozy', 'laugh'])
+        && isValidTranslations(data)
+        && isValidOptionalTime(data, 'createdAt')
+        && isValidOptionalTime(data, 'updatedAt');
+    }
+
+    function isValidCoupon(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'createdByUid', 'title', 'subtitle', 'scratched', 'claimed',
+          'claimedAt', 'iconKey', 'translations', 'createdAt', 'updatedAt'
+        ])
+        && isValidOptionalString(data, 'id', 128)
+        && isValidOptionalString(data, 'createdByUid', 128)
+        && isValidOptionalString(data, 'title', 200)
+        && isValidOptionalString(data, 'subtitle', 400)
+        && isValidOptionalBool(data, 'scratched')
+        && isValidOptionalBool(data, 'claimed')
+        && isValidOptionalTime(data, 'claimedAt')
+        && (!('iconKey' in data) || data.iconKey in ['tea', 'dinner', 'coffee', 'peace', 'walk', 'star'])
+        && isValidTranslations(data)
+        && isValidOptionalTime(data, 'createdAt')
+        && isValidOptionalTime(data, 'updatedAt');
+    }
+
+    function isValidDateIdea(data, spaceId) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'title', 'subtitle', 'tag', 'votes',
+          'translations', 'createdAt', 'updatedAt'
+        ])
+        && isValidOptionalString(data, 'id', 128)
+        && isValidOptionalString(data, 'title', 200)
+        && isValidOptionalString(data, 'subtitle', 500)
+        && isValidOptionalString(data, 'tag', 60)
+        && (!('votes' in data)
+            || (data.votes is map
+                && data.votes.size() <= 2
+                && data.votes.keys().hasOnly(getSpaceMembersAfter(spaceId))))
+        && isValidTranslations(data)
+        && isValidOptionalTime(data, 'createdAt')
+        && isValidOptionalTime(data, 'updatedAt');
+    }
+
+    function isValidMixtapeTrack(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'title', 'artist', 'url', 'dedication', 'addedByUid',
+          'vinylColor', 'translations', 'createdAt', 'updatedAt'
+        ])
+        && isValidOptionalString(data, 'id', 128)
+        && isValidOptionalString(data, 'title', 200)
+        && isValidOptionalString(data, 'artist', 200)
+        && isValidOptionalHttpUrl(data, 'url')
+        && isValidOptionalString(data, 'dedication', 2000)
+        && isValidOptionalString(data, 'addedByUid', 128)
+        && (!('vinylColor' in data) || data.vinylColor in ['rose', 'violet', 'peach'])
+        && isValidTranslations(data)
+        && isValidOptionalTime(data, 'createdAt')
+        && isValidOptionalTime(data, 'updatedAt');
+    }
+
+    function isValidMemory(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'authorUid', 'dateIso', 'place', 'coords', 'imageUrl',
+          'title', 'story', 'translations', 'createdAt', 'updatedAt'
+        ])
+        && isValidOptionalString(data, 'id', 128)
+        && isValidOptionalString(data, 'authorUid', 128)
+        && isValidOptionalString(data, 'dateIso', 20)
+        && isValidOptionalString(data, 'place', 200)
+        && (!('coords' in data)
+            || data.coords == null
+            || (data.coords is map
+                && data.coords.keys().hasOnly(['lat', 'lng'])
+                && data.coords.lat is number && data.coords.lat >= -90 && data.coords.lat <= 90
+                && data.coords.lng is number && data.coords.lng >= -180 && data.coords.lng <= 180))
+        && isValidOptionalMediaUrl(data, 'imageUrl', true)
+        && isValidOptionalString(data, 'title', 200)
+        && isValidOptionalString(data, 'story', 10000)
+        && isValidTranslations(data)
+        && isValidOptionalTime(data, 'createdAt')
+        && isValidOptionalTime(data, 'updatedAt');
+    }
+
+    function isValidGratitudeNote(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'authorUid', 'text', 'translations',
+          'openedCount', 'createdAt', 'updatedAt'
+        ])
+        && isValidOptionalString(data, 'id', 128)
+        && isValidOptionalString(data, 'authorUid', 128)
+        && isValidOptionalString(data, 'text', 5000)
+        && isValidTranslations(data)
+        && (!('openedCount' in data) || (data.openedCount is int && data.openedCount >= 0 && data.openedCount <= 1000000))
+        && isValidOptionalTime(data, 'createdAt')
+        && isValidOptionalTime(data, 'updatedAt');
+    }
+
+    function isValidSoftLanding(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'fromUid', 'toUid', 'message', 'isReframed',
+          'acknowledgedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidOptionalString(data, 'id', 128)
+        && isValidOptionalString(data, 'fromUid', 128)
+        && isValidOptionalString(data, 'toUid', 128)
+        && isValidOptionalString(data, 'message', 5000)
+        && isValidOptionalBool(data, 'isReframed')
+        && isValidOptionalTime(data, 'acknowledgedAt')
+        && isValidOptionalTime(data, 'createdAt')
+        && isValidOptionalTime(data, 'updatedAt');
+    }
+
+    function isValidIssue(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'issueNumber', 'monthLabel', 'lang', 'editorialTitle',
+          'editorialSummary', 'highlights', 'stats', 'coverPhoto',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidOptionalString(data, 'id', 128)
+        && (!('issueNumber' in data) || (data.issueNumber is int && data.issueNumber >= 1 && data.issueNumber <= 10000))
+        && isValidOptionalString(data, 'monthLabel', 100)
+        && isValidOptionalLang(data, 'lang')
+        && isValidOptionalString(data, 'editorialTitle', 300)
+        && isValidOptionalString(data, 'editorialSummary', 10000)
+        && (!('highlights' in data) || (data.highlights is list && data.highlights.size() <= 50))
+        && (!('stats' in data)
+            || (data.stats is map
+                && data.stats.keys().hasOnly([
+                    'memoriesCount', 'lettersCount', 'messagesCount', 'questionsCount'
+                  ])))
+        && isValidOptionalMediaUrl(data, 'coverPhoto', true)
+        && isValidOptionalTime(data, 'createdAt')
+        && isValidOptionalTime(data, 'updatedAt');
+    }
+
+    // presence/state is a map keyed by each member's real UID: { [uid]: MemberPresence }.
+    // Optional live-location fields: lat (-90..90 | null), lng (-180..180 | null),
+    // locationLabel (string <= 120 | null), locationUpdatedAt (int ms | timestamp | null),
+    // shareLocation (bool).
+    // Optional live-touch fields: touchX (0..1 | null), touchY (0..1 | null).
+    function isValidMemberPresence(p) {
+      return p is map
+        && hasOnlyAllowedFields(p, [
+            'online', 'typing', 'holdingHand', 'holdingHandUpdatedAt',
+            'mood', 'energy', 'statusText', 'pulseAt', 'lastSeen',
+            'lat', 'lng', 'locationLabel', 'locationUpdatedAt', 'shareLocation',
+            'touchX', 'touchY'
+          ])
+        && isValidOptionalBool(p, 'online')
+        && isValidOptionalBool(p, 'typing')
+        && isValidOptionalBool(p, 'holdingHand')
+        && isValidOptionalTime(p, 'holdingHandUpdatedAt')
+        && (!('mood' in p) || p.mood in ['inLove', 'missingYou', 'cozy', 'playful', 'hug', 'calm'])
+        && (!('energy' in p) || (p.energy is number && p.energy >= 0 && p.energy <= 100))
+        && isValidOptionalString(p, 'statusText', 200)
+        && isValidOptionalTime(p, 'pulseAt')
+        && isValidOptionalTime(p, 'lastSeen')
+        && (!('lat' in p) || p.lat == null || (p.lat is number && p.lat >= -90 && p.lat <= 90))
+        && (!('lng' in p) || p.lng == null || (p.lng is number && p.lng >= -180 && p.lng <= 180))
+        && isValidOptionalString(p, 'locationLabel', 120)
+        && isValidOptionalTime(p, 'locationUpdatedAt')
+        && isValidOptionalBool(p, 'shareLocation')
+        && (!('touchX' in p) || p.touchX == null || (p.touchX is number && p.touchX >= 0 && p.touchX <= 1))
+        && (!('touchY' in p) || p.touchY == null || (p.touchY is number && p.touchY >= 0 && p.touchY <= 1));
+    }
+
+    function isValidCanvasDoc(data) {
+      return hasOnlyAllowedFields(data, ['strokes', 'updatedBy', 'updatedAt'])
+        && hasRequiredFields(data, ['strokes', 'updatedBy', 'updatedAt'])
+        && data.strokes is list
+        && data.strokes.size() <= 120
+        && data.updatedBy == request.auth.uid
+        && isValidTimeValue(data.updatedAt);
+    }
+
+    function isValidPresenceDoc(data, spaceId) {
+      let members = getSpaceMembersAfter(spaceId);
+      return data is map
+        && data.size() <= 2
+        && data.keys().hasOnly(members)
+        && (!(members[0] in data) || isValidMemberPresence(data[members[0]]))
+        && (!(members[1] in data) || isValidMemberPresence(data[members[1]]));
+    }
+
+    // ---------------------------------------------------------------
+    // 1. users/{uid}
+    // ---------------------------------------------------------------
+    match /users/{uid} {
+      allow get: if isOwner(uid)
+        || (isAuthenticated()
+            && 'spaceId' in resource.data
+            && isValidId(resource.data.spaceId, 260)
+            && isSpaceMember(resource.data.spaceId));
+      allow list: if false;
+      allow create: if isOwner(uid)
+        && isValidUser(request.resource.data, uid);
+      allow update: if isValidUser(request.resource.data, uid)
+        && request.resource.data.uid == resource.data.uid
+        && isCreatedAtImmutable()
+        && (isOwner(uid) || isPairingAcceptanceUpdate(uid) || isPartnerUnpairUpdate(uid));
+      allow delete: if isOwner(uid);
+
+      match /private/{docId} {
+        allow read: if isOwner(uid) && docId == 'ai';
+        allow create, update: if isOwner(uid)
+          && docId == 'ai'
+          && hasOnlyAllowedFields(request.resource.data, ['geminiKey', 'updatedAt'])
+          && isValidOptionalString(request.resource.data, 'geminiKey', 256)
+          && isValidOptionalTime(request.resource.data, 'updatedAt');
+        allow delete: if isOwner(uid) && docId == 'ai';
+      }
+    }
+
+    // ---------------------------------------------------------------
+    // 2. usernames/{username}
+    //    Public-safe directory — NO email or PII allowed.
+    //    Search requires authenticated user and query limit <= 20.
+    // ---------------------------------------------------------------
+    match /usernames/{username} {
+      allow get: if isAuthenticated();
+      allow list: if isAuthenticated()
+        && request.query.limit != null
+        && request.query.limit <= 20;
+      allow create: if isAuthenticated()
+        && !exists(/databases/$(database)/documents/usernames/$(username))
+        && isValidUsernameDoc(request.resource.data, username)
+        && request.resource.data.uid == request.auth.uid;
+      allow update: if isDocOwner()
+        && isValidUsernameDoc(request.resource.data, username)
+        && request.resource.data.uid == resource.data.uid
+        && isCreatedAtImmutable();
+      allow delete: if isDocOwner();
+    }
+
+    // ---------------------------------------------------------------
+    // 3. connectionRequests/{reqId}
+    // ---------------------------------------------------------------
+    match /connectionRequests/{reqId} {
+      allow get: if isAuthenticated()
+        && ((resource == null
+              && (reqId.matches('^' + request.auth.uid + '_.*')
+                  || reqId.matches('.*_' + request.auth.uid + '$')))
+            || (resource != null
+                && (resource.data.fromUid == request.auth.uid
+                    || resource.data.toUid == request.auth.uid)));
+      allow list: if isAuthenticated()
+        && (resource.data.fromUid == request.auth.uid
+            || resource.data.toUid == request.auth.uid);
+      allow create: if isAuthenticated()
+        && isValidConnectionRequest(request.resource.data, reqId)
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.fromUid != request.resource.data.toUid;
+      allow update: if isAuthenticated()
+        && isValidConnectionRequest(request.resource.data, reqId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && areImmutableFieldsUnchanged([
+            'id', 'fromUid', 'fromUsername', 'fromDisplayName', 'fromPhotoUrl',
+            'fromGradient', 'toUid', 'toUsername', 'toDisplayName', 'note', 'createdAt'
+          ])
+        && ((resource.data.toUid == request.auth.uid
+              && resource.data.status == 'pending'
+              && request.resource.data.status in ['accepted', 'declined'])
+            || (resource.data.fromUid == request.auth.uid
+                && resource.data.status == 'declined'
+                && request.resource.data.status == 'pending'));
+      allow delete: if isAuthenticated()
+        && (resource.data.fromUid == request.auth.uid
+            || resource.data.toUid == request.auth.uid);
+    }
+
+    // ---------------------------------------------------------------
+    // 4. spaces/{spaceId}
+    // ---------------------------------------------------------------
+    match /spaces/{spaceId} {
+      allow read: if isAuthenticated()
+        && resource.data.members is list
+        && request.auth.uid in resource.data.members;
+      allow create: if isAuthenticated()
+        && isValidSpace(request.resource.data, spaceId)
+        && request.resource.data.members.size() == 2
+        && request.auth.uid in request.resource.data.members;
+      allow update: if isAuthenticated()
+        && isValidSpace(request.resource.data, spaceId)
+        && resource.data.members is list
+        && request.auth.uid in resource.data.members
+        && request.resource.data.members.hasAll(resource.data.members)
+        && request.resource.data.members == resource.data.members
+        && (!('spaceId' in resource.data) || request.resource.data.spaceId == resource.data.spaceId)
+        && isCreatedAtImmutable();
+      allow delete: if false;
+
+      // -------------------------------------------------------------
+      // 5. Space Subcollections (strictly authenticated members only)
+      // -------------------------------------------------------------
+      match /messages/{docId} {
+        allow read, delete: if isSpaceMember(spaceId);
+        allow create: if isSpaceMemberOrAfter(spaceId)
+          && isValidChatMessage(request.resource.data, spaceId)
+          && (request.resource.data.senderUid == request.auth.uid
+              || (!exists(/databases/$(database)/documents/spaces/$(spaceId))
+                  && request.resource.data.type == 'pulse'
+                  && request.resource.data.senderUid in getSpaceMembersAfter(spaceId)));
+        allow update: if isSpaceMember(spaceId)
+          && isValidChatMessage(request.resource.data, spaceId)
+          && areImmutableFieldsUnchanged(['senderUid', 'createdAt']);
+      }
+
+      match /dailyQuestions/{docId} {
+        allow read, delete: if isSpaceMember(spaceId);
+        allow create: if isSpaceMemberOrAfter(spaceId)
+          && isValidDailyQuestion(request.resource.data, spaceId);
+        allow update: if isSpaceMember(spaceId)
+          && isValidDailyQuestion(request.resource.data, spaceId)
+          && isCreatedAtImmutable();
+      }
+
+      match /envelopes/{docId} {
+        allow read, delete: if isSpaceMember(spaceId);
+        allow create: if isSpaceMemberOrAfter(spaceId)
+          && isValidEnvelope(request.resource.data);
+        allow update: if isSpaceMember(spaceId)
+          && isValidEnvelope(request.resource.data)
+          && isCreatedAtImmutable();
+      }
+
+      match /watchList/{docId} {
+        allow read, delete: if isSpaceMember(spaceId);
+        allow create: if isSpaceMemberOrAfter(spaceId)
+          && isValidWatchItem(request.resource.data);
+        allow update: if isSpaceMember(spaceId)
+          && isValidWatchItem(request.resource.data)
+          && isCreatedAtImmutable();
+      }
+
+      match /coupons/{docId} {
+        allow read, delete: if isSpaceMember(spaceId);
+        allow create: if isSpaceMemberOrAfter(spaceId)
+          && isValidCoupon(request.resource.data);
+        allow update: if isSpaceMember(spaceId)
+          && isValidCoupon(request.resource.data)
+          && isCreatedAtImmutable();
+      }
+
+      match /dateMatch/{docId} {
+        allow read, delete: if isSpaceMember(spaceId);
+        allow create: if isSpaceMemberOrAfter(spaceId)
+          && isValidDateIdea(request.resource.data, spaceId);
+        allow update: if isSpaceMember(spaceId)
+          && isValidDateIdea(request.resource.data, spaceId)
+          && isCreatedAtImmutable();
+      }
+
+      match /mixtape/{docId} {
+        allow read, delete: if isSpaceMember(spaceId);
+        allow create: if isSpaceMemberOrAfter(spaceId)
+          && isValidMixtapeTrack(request.resource.data);
+        allow update: if isSpaceMember(spaceId)
+          && isValidMixtapeTrack(request.resource.data)
+          && isCreatedAtImmutable();
+      }
+
+      match /memories/{docId} {
+        allow read, delete: if isSpaceMember(spaceId);
+        allow create: if isSpaceMemberOrAfter(spaceId)
+          && isValidMemory(request.resource.data);
+        allow update: if isSpaceMember(spaceId)
+          && isValidMemory(request.resource.data)
+          && isCreatedAtImmutable();
+      }
+
+      match /gratitudeJar/{docId} {
+        allow read, delete: if isSpaceMember(spaceId);
+        allow create: if isSpaceMemberOrAfter(spaceId)
+          && isValidGratitudeNote(request.resource.data);
+        allow update: if isSpaceMember(spaceId)
+          && isValidGratitudeNote(request.resource.data)
+          && isCreatedAtImmutable();
+      }
+
+      match /softLandings/{docId} {
+        allow read, delete: if isSpaceMember(spaceId);
+        allow create: if isSpaceMemberOrAfter(spaceId)
+          && isValidSoftLanding(request.resource.data);
+        allow update: if isSpaceMember(spaceId)
+          && isValidSoftLanding(request.resource.data)
+          && isCreatedAtImmutable();
+      }
+
+      match /issues/{docId} {
+        allow read, delete: if isSpaceMember(spaceId);
+        allow create: if isSpaceMemberOrAfter(spaceId)
+          && isValidIssue(request.resource.data);
+        allow update: if isSpaceMember(spaceId)
+          && isValidIssue(request.resource.data)
+          && isCreatedAtImmutable();
+      }
+
+      match /presence/{docId} {
+        allow read, delete: if isSpaceMember(spaceId);
+        allow create: if isSpaceMemberOrAfter(spaceId)
+          && isValidPresenceDoc(request.resource.data, spaceId);
+        allow update: if isSpaceMember(spaceId)
+          && isValidPresenceDoc(request.resource.data, spaceId);
+      }
+
+      match /live/{docId} {
+        allow read: if isSpaceMember(spaceId) && docId == 'canvas';
+        allow create, update: if isSpaceMember(spaceId)
+          && docId == 'canvas'
+          && isValidCanvasDoc(request.resource.data);
+        allow delete: if isSpaceMember(spaceId) && docId == 'canvas';
+      }
+
+      match /private/{docId} {
+        allow read: if isSpaceMember(spaceId) && docId == 'ai';
+        allow create, update: if isSpaceMember(spaceId)
+          && docId == 'ai'
+          && hasOnlyAllowedFields(request.resource.data, ['geminiKey', 'memoryNotes', 'updatedAt'])
+          && isValidOptionalString(request.resource.data, 'geminiKey', 256)
+          && (!('memoryNotes' in request.resource.data)
+              || (request.resource.data.memoryNotes is list
+                  && request.resource.data.memoryNotes.size() <= 30))
+          && isValidOptionalTime(request.resource.data, 'updatedAt');
+        allow delete: if isSpaceMember(spaceId) && docId == 'ai';
+      }
+    }
+
+    // ---------------------------------------------------------------
+    // 6. Default Deny
+    // ---------------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

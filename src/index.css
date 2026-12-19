@@ -1,0 +1,819 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* =====================================================================
+   1. DARK — Obsidian Velvet & Rose Champagne (Default)
+   ===================================================================== */
+:root,
+html[data-theme='aurora'] {
+  --c-canvas: 10 10 15;
+  --c-surface: 19 20 30;
+  --c-elevated: 28 29 43;
+  --c-ink: 247 245 248;
+  --c-muted: 162 166 186;
+  --c-line: 255 240 234;
+  --c-rose: 232 106 141;
+  --c-violet: 138 107 232;
+  --c-peach: 230 185 128;
+  --c-mint: 52 211 153;
+
+  --glass-bg: rgba(19, 20, 30, 0.72);
+  --glass-bg-strong: rgba(15, 16, 25, 0.9);
+  --glass-border: rgba(255, 240, 234, 0.11);
+  --glass-border-hover: rgba(232, 106, 141, 0.44);
+  --chip-bg: rgba(255, 244, 238, 0.068);
+  --chip-bg-hover: rgba(255, 244, 238, 0.125);
+  --chip-border: rgba(255, 240, 234, 0.12);
+  --inset-bg: rgba(0, 0, 0, 0.28);
+  --inset-border: rgba(255, 240, 234, 0.10);
+  --pill-active-bg: rgba(255, 244, 238, 0.16);
+  --pill-active-border: rgba(255, 244, 238, 0.24);
+  --divider-color: rgba(255, 240, 234, 0.10);
+  --bubble-partner-bg: rgba(255, 244, 238, 0.085);
+  --bubble-partner-border: rgba(255, 240, 234, 0.13);
+
+  --btn-grad: linear-gradient(135deg, #e86a8d 0%, #c45b9e 50%, #8a6be8 100%);
+  --btn-shadow: 0 10px 30px rgba(232, 106, 141, 0.28), 0 2px 10px rgba(138, 107, 232, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.30);
+  --text-grad: linear-gradient(135deg, #f9b8c8 0%, #e6b980 48%, #c4b5fd 100%);
+  --shadow-glass: 0 24px 64px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 244, 238, 0.14);
+  --shadow-card: 0 14px 36px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 244, 238, 0.10);
+  --shadow-glow: 0 0 36px rgba(232, 106, 141, 0.24), 0 0 18px rgba(138, 107, 232, 0.18);
+  --blob-1: radial-gradient(circle, rgba(232, 106, 141, 0.24), rgba(138, 107, 232, 0.12) 48%, transparent 72%);
+  --blob-2: radial-gradient(circle, rgba(230, 185, 128, 0.20), rgba(196, 91, 158, 0.10) 48%, transparent 72%);
+  --blob-3: radial-gradient(circle, rgba(138, 107, 232, 0.18), transparent 68%);
+  color-scheme: dark;
+}
+
+/* =====================================================================
+   2. LIGHT — Silk Alabaster & Rose Gold
+   ===================================================================== */
+html[data-theme='pearl'] {
+  --c-canvas: 246 243 240;
+  --c-surface: 255 255 255;
+  --c-elevated: 250 247 244;
+  --c-ink: 20 21 34;
+  --c-muted: 82 86 107;
+  --c-line: 20 21 34;
+  --c-rose: 217 72 115;
+  --c-violet: 116 81 216;
+  --c-peach: 204 134 52;
+  --c-mint: 13 148 106;
+
+  --glass-bg: rgba(255, 255, 255, 0.88);
+  --glass-bg-strong: rgba(255, 255, 255, 0.96);
+  --glass-border: rgba(20, 21, 34, 0.12);
+  --glass-border-hover: rgba(217, 72, 115, 0.48);
+  --chip-bg: rgba(20, 21, 34, 0.048);
+  --chip-bg-hover: rgba(20, 21, 34, 0.09);
+  --chip-border: rgba(20, 21, 34, 0.13);
+  --inset-bg: rgba(20, 21, 34, 0.055);
+  --inset-border: rgba(20, 21, 34, 0.12);
+  --pill-active-bg: #ffffff;
+  --pill-active-border: rgba(20, 21, 34, 0.16);
+  --divider-color: rgba(20, 21, 34, 0.11);
+  --bubble-partner-bg: #f1edf2;
+  --bubble-partner-border: rgba(20, 21, 34, 0.10);
+
+  --btn-grad: linear-gradient(135deg, #d94873 0%, #b44890 52%, #7451d8 100%);
+  --btn-shadow: 0 10px 26px rgba(217, 72, 115, 0.25), 0 2px 8px rgba(116, 81, 216, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  --text-grad: linear-gradient(135deg, #be185d 0%, #9333ea 55%, #4f46e5 100%);
+  --shadow-glass: 0 18px 46px rgba(24, 20, 42, 0.10), 0 2px 6px rgba(24, 20, 42, 0.04);
+  --shadow-card: 0 10px 28px rgba(24, 20, 42, 0.065), 0 1px 3px rgba(24, 20, 42, 0.04);
+  --shadow-glow: 0 8px 28px rgba(217, 72, 115, 0.20), 0 3px 12px rgba(116, 81, 216, 0.15);
+  --blob-1: radial-gradient(circle, rgba(244, 174, 198, 0.42), rgba(214, 198, 248, 0.18) 52%, transparent 74%);
+  --blob-2: radial-gradient(circle, rgba(246, 212, 174, 0.44), rgba(244, 192, 212, 0.16) 52%, transparent 74%);
+  --blob-3: radial-gradient(circle, rgba(196, 181, 253, 0.26), transparent 70%);
+  color-scheme: light;
+}
+
+/* =====================================================================
+   3. DARK — Midnight Sapphire & Ice Lavender
+   ===================================================================== */
+html[data-theme='sapphire'] {
+  --c-canvas: 7 13 25;
+  --c-surface: 14 23 42;
+  --c-elevated: 21 33 58;
+  --c-ink: 241 245 255;
+  --c-muted: 148 168 202;
+  --c-line: 219 234 254;
+  --c-rose: 79 156 249;
+  --c-violet: 167 139 250;
+  --c-peach: 125 211 252;
+  --c-mint: 45 212 191;
+
+  --glass-bg: rgba(14, 23, 42, 0.74);
+  --glass-bg-strong: rgba(10, 17, 34, 0.9);
+  --glass-border: rgba(186, 230, 253, 0.13);
+  --glass-border-hover: rgba(79, 156, 249, 0.46);
+  --chip-bg: rgba(186, 230, 253, 0.07);
+  --chip-bg-hover: rgba(186, 230, 253, 0.13);
+  --chip-border: rgba(186, 230, 253, 0.13);
+  --inset-bg: rgba(2, 6, 23, 0.42);
+  --inset-border: rgba(186, 230, 253, 0.10);
+  --pill-active-bg: rgba(147, 197, 253, 0.18);
+  --pill-active-border: rgba(147, 197, 253, 0.28);
+  --divider-color: rgba(186, 230, 253, 0.11);
+  --bubble-partner-bg: rgba(147, 197, 253, 0.09);
+  --bubble-partner-border: rgba(147, 197, 253, 0.14);
+
+  --btn-grad: linear-gradient(135deg, #3b82f6 0%, #6366f1 55%, #a78bfa 100%);
+  --btn-shadow: 0 10px 30px rgba(59, 130, 246, 0.28), 0 2px 10px rgba(167, 139, 250, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  --text-grad: linear-gradient(135deg, #93c5fd 0%, #e0e7ff 50%, #c4b5fd 100%);
+  --shadow-glass: 0 24px 64px rgba(2, 6, 23, 0.58), inset 0 1px 0 rgba(186, 230, 253, 0.12);
+  --shadow-card: 0 14px 36px rgba(2, 6, 23, 0.44), inset 0 1px 0 rgba(186, 230, 253, 0.09);
+  --shadow-glow: 0 0 36px rgba(79, 156, 249, 0.26), 0 0 18px rgba(167, 139, 250, 0.2);
+  --blob-1: radial-gradient(circle, rgba(59, 130, 246, 0.26), rgba(99, 102, 241, 0.12) 48%, transparent 72%);
+  --blob-2: radial-gradient(circle, rgba(167, 139, 250, 0.20), rgba(56, 189, 248, 0.10) 48%, transparent 72%);
+  --blob-3: radial-gradient(circle, rgba(45, 212, 191, 0.14), transparent 68%);
+  color-scheme: dark;
+}
+
+/* =====================================================================
+   4. DARK — Velvet Emerald & Champagne Gold
+   ===================================================================== */
+html[data-theme='emerald'] {
+  --c-canvas: 6 18 14;
+  --c-surface: 11 29 23;
+  --c-elevated: 17 42 33;
+  --c-ink: 239 250 245;
+  --c-muted: 147 181 168;
+  --c-line: 209 250 229;
+  --c-rose: 52 211 153;
+  --c-violet: 230 185 128;
+  --c-peach: 253 230 138;
+  --c-mint: 110 231 183;
+
+  --glass-bg: rgba(11, 29, 23, 0.74);
+  --glass-bg-strong: rgba(8, 22, 17, 0.9);
+  --glass-border: rgba(167, 243, 208, 0.13);
+  --glass-border-hover: rgba(52, 211, 153, 0.44);
+  --chip-bg: rgba(167, 243, 208, 0.068);
+  --chip-bg-hover: rgba(167, 243, 208, 0.13);
+  --chip-border: rgba(167, 243, 208, 0.13);
+  --inset-bg: rgba(2, 10, 7, 0.42);
+  --inset-border: rgba(167, 243, 208, 0.10);
+  --pill-active-bg: rgba(110, 231, 183, 0.18);
+  --pill-active-border: rgba(110, 231, 183, 0.28);
+  --divider-color: rgba(167, 243, 208, 0.11);
+  --bubble-partner-bg: rgba(167, 243, 208, 0.085);
+  --bubble-partner-border: rgba(167, 243, 208, 0.13);
+
+  --btn-grad: linear-gradient(135deg, #10b981 0%, #0d9488 52%, #d4a359 100%);
+  --btn-shadow: 0 10px 30px rgba(16, 185, 129, 0.26), 0 2px 10px rgba(212, 163, 89, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  --text-grad: linear-gradient(135deg, #6ee7b7 0%, #fde68a 52%, #a7f3d0 100%);
+  --shadow-glass: 0 24px 64px rgba(2, 10, 7, 0.56), inset 0 1px 0 rgba(167, 243, 208, 0.12);
+  --shadow-card: 0 14px 36px rgba(2, 10, 7, 0.42), inset 0 1px 0 rgba(167, 243, 208, 0.09);
+  --shadow-glow: 0 0 36px rgba(52, 211, 153, 0.24), 0 0 18px rgba(230, 185, 128, 0.2);
+  --blob-1: radial-gradient(circle, rgba(16, 185, 129, 0.24), rgba(13, 148, 136, 0.10) 48%, transparent 72%);
+  --blob-2: radial-gradient(circle, rgba(230, 185, 128, 0.22), rgba(52, 211, 153, 0.09) 48%, transparent 72%);
+  --blob-3: radial-gradient(circle, rgba(110, 231, 183, 0.12), transparent 68%);
+  color-scheme: dark;
+}
+
+/* =====================================================================
+   5. LIGHT — Amalfi Sunset & Terracotta Rose
+   ===================================================================== */
+html[data-theme='sunset'] {
+  --c-canvas: 253 244 236;
+  --c-surface: 255 252 248;
+  --c-elevated: 252 238 225;
+  --c-ink: 36 22 20;
+  --c-muted: 112 78 72;
+  --c-line: 36 22 20;
+  --c-rose: 224 109 68;
+  --c-violet: 201 66 116;
+  --c-peach: 194 114 28;
+  --c-mint: 13 148 106;
+
+  --glass-bg: rgba(255, 251, 246, 0.88);
+  --glass-bg-strong: rgba(255, 252, 249, 0.96);
+  --glass-border: rgba(58, 32, 24, 0.13);
+  --glass-border-hover: rgba(224, 109, 68, 0.48);
+  --chip-bg: rgba(58, 32, 24, 0.055);
+  --chip-bg-hover: rgba(58, 32, 24, 0.10);
+  --chip-border: rgba(58, 32, 24, 0.14);
+  --inset-bg: rgba(58, 32, 24, 0.06);
+  --inset-border: rgba(58, 32, 24, 0.12);
+  --pill-active-bg: #ffffff;
+  --pill-active-border: rgba(58, 32, 24, 0.16);
+  --divider-color: rgba(58, 32, 24, 0.12);
+  --bubble-partner-bg: #f9ebe1;
+  --bubble-partner-border: rgba(58, 32, 24, 0.10);
+
+  --btn-grad: linear-gradient(135deg, #e06d44 0%, #d94873 58%, #b94e8c 100%);
+  --btn-shadow: 0 10px 26px rgba(224, 109, 68, 0.25), 0 2px 8px rgba(217, 72, 115, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  --text-grad: linear-gradient(135deg, #c2410c 0%, #be185d 58%, #9333ea 100%);
+  --shadow-glass: 0 18px 46px rgba(68, 32, 18, 0.10), 0 2px 6px rgba(68, 32, 18, 0.04);
+  --shadow-card: 0 10px 28px rgba(68, 32, 18, 0.07), 0 1px 3px rgba(68, 32, 18, 0.04);
+  --shadow-glow: 0 8px 28px rgba(224, 109, 68, 0.20), 0 3px 12px rgba(217, 72, 115, 0.15);
+  --blob-1: radial-gradient(circle, rgba(251, 182, 146, 0.44), rgba(253, 214, 174, 0.2) 52%, transparent 74%);
+  --blob-2: radial-gradient(circle, rgba(244, 174, 198, 0.38), rgba(253, 186, 116, 0.18) 52%, transparent 74%);
+  --blob-3: radial-gradient(circle, rgba(253, 230, 138, 0.28), transparent 70%);
+  color-scheme: light;
+}
+
+/* =====================================================================
+   6. LIGHT — Sakura Mist & Soft Orchid
+   ===================================================================== */
+html[data-theme='sakura'] {
+  --c-canvas: 252 242 246;
+  --c-surface: 255 251 253;
+  --c-elevated: 249 233 240;
+  --c-ink: 34 19 30;
+  --c-muted: 108 76 99;
+  --c-line: 34 19 30;
+  --c-rose: 223 91 140;
+  --c-violet: 157 107 232;
+  --c-peach: 214 130 92;
+  --c-mint: 13 148 106;
+
+  --glass-bg: rgba(255, 250, 253, 0.88);
+  --glass-bg-strong: rgba(255, 252, 254, 0.96);
+  --glass-border: rgba(62, 26, 48, 0.12);
+  --glass-border-hover: rgba(223, 91, 140, 0.48);
+  --chip-bg: rgba(62, 26, 48, 0.052);
+  --chip-bg-hover: rgba(62, 26, 48, 0.095);
+  --chip-border: rgba(62, 26, 48, 0.13);
+  --inset-bg: rgba(62, 26, 48, 0.058);
+  --inset-border: rgba(62, 26, 48, 0.12);
+  --pill-active-bg: #ffffff;
+  --pill-active-border: rgba(62, 26, 48, 0.16);
+  --divider-color: rgba(62, 26, 48, 0.11);
+  --bubble-partner-bg: #f6e7f0;
+  --bubble-partner-border: rgba(62, 26, 48, 0.10);
+
+  --btn-grad: linear-gradient(135deg, #df5b8c 0%, #c058b8 55%, #9d6be8 100%);
+  --btn-shadow: 0 10px 26px rgba(223, 91, 140, 0.25), 0 2px 8px rgba(157, 107, 232, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  --text-grad: linear-gradient(135deg, #db2777 0%, #a855f7 58%, #6366f1 100%);
+  --shadow-glass: 0 18px 46px rgba(68, 22, 52, 0.10), 0 2px 6px rgba(68, 22, 52, 0.04);
+  --shadow-card: 0 10px 28px rgba(68, 22, 52, 0.07), 0 1px 3px rgba(68, 22, 52, 0.04);
+  --shadow-glow: 0 8px 28px rgba(223, 91, 140, 0.22), 0 3px 12px rgba(157, 107, 232, 0.15);
+  --blob-1: radial-gradient(circle, rgba(249, 168, 212, 0.44), rgba(232, 180, 240, 0.2) 52%, transparent 74%);
+  --blob-2: radial-gradient(circle, rgba(216, 180, 254, 0.38), rgba(249, 168, 212, 0.18) 52%, transparent 74%);
+  --blob-3: radial-gradient(circle, rgba(253, 212, 198, 0.28), transparent 70%);
+  color-scheme: light;
+}
+
+/* =====================================================================
+   7. LIGHT WARM — Champagne Cream & Linen Gold
+   ===================================================================== */
+html[data-theme='champagne'] {
+  --c-canvas: 250 245 238;
+  --c-surface: 255 253 249;
+  --c-elevated: 244 236 225;
+  --c-ink: 42 32 24;
+  --c-muted: 118 98 82;
+  --c-line: 42 32 24;
+  --c-rose: 196 139 90;
+  --c-violet: 166 124 82;
+  --c-peach: 214 156 88;
+  --c-mint: 46 133 107;
+
+  --glass-bg: rgba(255, 253, 249, 0.88);
+  --glass-bg-strong: rgba(255, 253, 250, 0.96);
+  --glass-border: rgba(84, 62, 42, 0.13);
+  --glass-border-hover: rgba(196, 139, 90, 0.5);
+  --chip-bg: rgba(84, 62, 42, 0.055);
+  --chip-bg-hover: rgba(84, 62, 42, 0.105);
+  --chip-border: rgba(84, 62, 42, 0.14);
+  --inset-bg: rgba(84, 62, 42, 0.06);
+  --inset-border: rgba(84, 62, 42, 0.12);
+  --pill-active-bg: #fffdf9;
+  --pill-active-border: rgba(84, 62, 42, 0.18);
+  --divider-color: rgba(84, 62, 42, 0.12);
+  --bubble-partner-bg: #f3ece2;
+  --bubble-partner-border: rgba(84, 62, 42, 0.11);
+
+  --btn-grad: linear-gradient(135deg, #c48b5a 0%, #b57b4a 52%, #8f6948 100%);
+  --btn-shadow: 0 10px 26px rgba(181, 123, 74, 0.28), 0 2px 8px rgba(143, 105, 72, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  --text-grad: linear-gradient(135deg, #9a6337 0%, #7f5839 55%, #b57b4a 100%);
+  --shadow-glass: 0 18px 46px rgba(66, 46, 28, 0.10), 0 2px 6px rgba(66, 46, 28, 0.04);
+  --shadow-card: 0 10px 28px rgba(66, 46, 28, 0.065), 0 1px 3px rgba(66, 46, 28, 0.04);
+  --shadow-glow: 0 8px 28px rgba(196, 139, 90, 0.22), 0 3px 12px rgba(166, 124, 82, 0.16);
+  --blob-1: radial-gradient(circle, rgba(242, 211, 179, 0.5), rgba(235, 218, 198, 0.2) 52%, transparent 74%);
+  --blob-2: radial-gradient(circle, rgba(232, 198, 166, 0.42), rgba(244, 228, 206, 0.18) 52%, transparent 74%);
+  --blob-3: radial-gradient(circle, rgba(217, 169, 124, 0.22), transparent 70%);
+  color-scheme: light;
+}
+
+/* =====================================================================
+   8. LIGHT NEUTRAL — Warm Cashmere & Terracotta Taupe
+   ===================================================================== */
+html[data-theme='cashmere'] {
+  --c-canvas: 239 230 218;
+  --c-surface: 248 242 234;
+  --c-elevated: 231 219 204;
+  --c-ink: 38 28 24;
+  --c-muted: 108 86 76;
+  --c-line: 38 28 24;
+  --c-rose: 181 107 69;
+  --c-violet: 141 110 99;
+  --c-peach: 199 138 78;
+  --c-mint: 39 128 102;
+
+  --glass-bg: rgba(248, 242, 234, 0.88);
+  --glass-bg-strong: rgba(250, 245, 238, 0.96);
+  --glass-border: rgba(74, 52, 42, 0.14);
+  --glass-border-hover: rgba(181, 107, 69, 0.5);
+  --chip-bg: rgba(74, 52, 42, 0.06);
+  --chip-bg-hover: rgba(74, 52, 42, 0.115);
+  --chip-border: rgba(74, 52, 42, 0.15);
+  --inset-bg: rgba(74, 52, 42, 0.07);
+  --inset-border: rgba(74, 52, 42, 0.13);
+  --pill-active-bg: #fcf8f3;
+  --pill-active-border: rgba(74, 52, 42, 0.18);
+  --divider-color: rgba(74, 52, 42, 0.12);
+  --bubble-partner-bg: #e7dbcd;
+  --bubble-partner-border: rgba(74, 52, 42, 0.12);
+
+  --btn-grad: linear-gradient(135deg, #b56b45 0%, #9f5d42 52%, #7c5d52 100%);
+  --btn-shadow: 0 10px 26px rgba(166, 93, 56, 0.28), 0 2px 8px rgba(124, 93, 82, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  --text-grad: linear-gradient(135deg, #8c4827 0%, #6d4c41 55%, #a65d38 100%);
+  --shadow-glass: 0 18px 46px rgba(62, 40, 28, 0.12), 0 2px 6px rgba(62, 40, 28, 0.05);
+  --shadow-card: 0 10px 28px rgba(62, 40, 28, 0.08), 0 1px 3px rgba(62, 40, 28, 0.04);
+  --shadow-glow: 0 8px 28px rgba(181, 107, 69, 0.22), 0 3px 12px rgba(141, 110, 99, 0.16);
+  --blob-1: radial-gradient(circle, rgba(224, 184, 152, 0.48), rgba(208, 178, 158, 0.18) 52%, transparent 74%);
+  --blob-2: radial-gradient(circle, rgba(201, 166, 147, 0.42), rgba(228, 206, 184, 0.18) 52%, transparent 74%);
+  --blob-3: radial-gradient(circle, rgba(181, 107, 69, 0.16), transparent 70%);
+  color-scheme: light;
+}
+
+/* =====================================================================
+   9. DARK WARM — Roasted Espresso & Amber Honey
+   ===================================================================== */
+html[data-theme='espresso'] {
+  --c-canvas: 19 14 11;
+  --c-surface: 31 23 18;
+  --c-elevated: 44 33 26;
+  --c-ink: 249 241 232;
+  --c-muted: 184 162 144;
+  --c-line: 245 218 190;
+  --c-rose: 226 164 90;
+  --c-violet: 212 125 106;
+  --c-peach: 245 207 160;
+  --c-mint: 94 196 154;
+
+  --glass-bg: rgba(31, 23, 18, 0.78);
+  --glass-bg-strong: rgba(24, 17, 13, 0.92);
+  --glass-border: rgba(245, 207, 160, 0.13);
+  --glass-border-hover: rgba(226, 164, 90, 0.48);
+  --chip-bg: rgba(245, 218, 190, 0.07);
+  --chip-bg-hover: rgba(245, 218, 190, 0.13);
+  --chip-border: rgba(245, 218, 190, 0.13);
+  --inset-bg: rgba(10, 6, 4, 0.42);
+  --inset-border: rgba(245, 218, 190, 0.10);
+  --pill-active-bg: rgba(245, 207, 160, 0.18);
+  --pill-active-border: rgba(245, 207, 160, 0.28);
+  --divider-color: rgba(245, 218, 190, 0.11);
+  --bubble-partner-bg: rgba(245, 218, 190, 0.09);
+  --bubble-partner-border: rgba(245, 218, 190, 0.13);
+
+  --btn-grad: linear-gradient(135deg, #e2a45a 0%, #c98650 52%, #b56555 100%);
+  --btn-shadow: 0 10px 30px rgba(226, 164, 90, 0.26), 0 2px 10px rgba(212, 125, 106, 0.2), inset 0 1px 0 rgba(255, 245, 232, 0.3);
+  --text-grad: linear-gradient(135deg, #f7d9b0 0%, #e2a45a 50%, #e8a496 100%);
+  --shadow-glass: 0 24px 64px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(245, 218, 190, 0.12);
+  --shadow-card: 0 14px 36px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(245, 218, 190, 0.09);
+  --shadow-glow: 0 0 36px rgba(226, 164, 90, 0.24), 0 0 18px rgba(212, 125, 106, 0.18);
+  --blob-1: radial-gradient(circle, rgba(226, 164, 90, 0.22), rgba(181, 101, 85, 0.10) 48%, transparent 72%);
+  --blob-2: radial-gradient(circle, rgba(212, 125, 106, 0.20), rgba(124, 93, 82, 0.10) 48%, transparent 72%);
+  --blob-3: radial-gradient(circle, rgba(245, 207, 160, 0.12), transparent 68%);
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background-color: rgb(var(--c-canvas));
+  color: rgb(var(--c-ink));
+  font-family: 'Plus Jakarta Sans', 'Vazirmatn', system-ui, -apple-system, sans-serif;
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: clip;
+}
+
+html[lang='fa'] body,
+html[lang='fa'] h1,
+html[lang='fa'] h2,
+html[lang='fa'] h3,
+html[lang='fa'] h4 {
+  font-family: 'Vazirmatn', 'Plus Jakarta Sans', system-ui, sans-serif !important;
+  letter-spacing: 0 !important;
+}
+
+html[lang='fa'] body {
+  line-height: 1.75;
+}
+
+input,
+textarea,
+select {
+  font-size: 16px;
+}
+
+/* Luxury Atmospheric Mesh Backdrop (GPU-composited radial glow, zero heavy blur pass) */
+/* Disable CSS transitions momentarily during View Transition theme snapshot so glass cards never freeze muddy mid-fade */
+html.theme-switching,
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+}
+
+.aurora-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  contain: strict;
+}
+
+.aurora-blob {
+  position: absolute;
+  border-radius: 9999px;
+  will-change: transform;
+  animation: velvetDrift 48s ease-in-out infinite alternate;
+}
+
+.aurora-blob-1 {
+  width: 58vw;
+  height: 58vw;
+  top: -20vw;
+  inset-inline-start: -12vw;
+  background: var(--blob-1);
+}
+
+.aurora-blob-2 {
+  width: 54vw;
+  height: 54vw;
+  bottom: -18vw;
+  inset-inline-end: -10vw;
+  background: var(--blob-2);
+  animation-duration: 56s;
+  animation-delay: -10s;
+}
+
+.aurora-blob-3 {
+  width: 42vw;
+  height: 42vw;
+  top: 34%;
+  left: 32%;
+  background: var(--blob-3);
+  animation-duration: 64s;
+  animation-delay: -14s;
+}
+
+@keyframes velvetDrift {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(3.5vw, 2.5vh, 0) scale(1.07);
+  }
+  100% {
+    transform: translate3d(-2.5vw, -2vh, 0) scale(0.95);
+  }
+}
+
+.glass-panel {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-card);
+  backdrop-filter: blur(10px) saturate(135%);
+  -webkit-backdrop-filter: blur(10px) saturate(135%);
+  transition: border-color 0.2s ease, box-shadow 0.22s ease;
+}
+
+.glass-strong {
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-glass);
+  backdrop-filter: blur(14px) saturate(145%);
+  -webkit-backdrop-filter: blur(14px) saturate(145%);
+  transition: border-color 0.2s ease, box-shadow 0.22s ease;
+}
+
+.surface-chip {
+  background: var(--chip-bg);
+  border: 1px solid var(--chip-border);
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+.surface-chip:hover {
+  background: var(--chip-bg-hover);
+  border-color: var(--glass-border-hover);
+}
+
+.surface-inset {
+  background: var(--inset-bg);
+  border: 1px solid var(--inset-border);
+}
+
+.pill-active {
+  background: var(--pill-active-bg);
+  border: 1px solid var(--pill-active-border);
+  color: rgb(var(--c-ink));
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+}
+
+.theme-divider {
+  border-color: var(--divider-color);
+}
+
+.bubble-partner {
+  background: var(--bubble-partner-bg);
+  border: 1px solid var(--bubble-partner-border);
+  color: rgb(var(--c-ink));
+}
+
+.glass-input {
+  background: var(--inset-bg);
+  border: 1px solid var(--chip-border);
+  color: rgb(var(--c-ink));
+  transition: border-color 0.22s ease, box-shadow 0.22s ease, background-color 0.22s ease;
+}
+
+.glass-input:focus {
+  outline: none;
+  background: rgb(var(--c-surface) / 0.9);
+  border-color: rgb(var(--c-rose) / 0.72);
+  box-shadow: 0 0 0 3px rgb(var(--c-rose) / 0.16);
+}
+
+.glass-input::placeholder {
+  color: rgb(var(--c-muted) / 0.82);
+}
+
+.btn-aurora {
+  position: relative;
+  overflow: hidden;
+  background: var(--btn-grad);
+  color: #ffffff;
+  box-shadow: var(--btn-shadow);
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s ease, filter 0.2s ease;
+}
+
+.btn-aurora::after {
+  content: '';
+  position: absolute;
+  inset: -40% auto -40% -60%;
+  width: 48%;
+  background: linear-gradient(
+    115deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.34) 50%,
+    transparent 100%
+  );
+  transform: translateX(-140%) skewX(-18deg);
+  pointer-events: none;
+  animation: shimmerSweep 5.5s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.btn-aurora:hover:not(:disabled)::after {
+  animation-duration: 1.4s;
+}
+
+@keyframes shimmerSweep {
+  0%,
+  72% {
+    transform: translateX(-140%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(460%) skewX(-18deg);
+  }
+}
+
+.btn-aurora:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.05);
+}
+
+.btn-aurora:active:not(:disabled) {
+  transform: translateY(0px) scale(0.985);
+}
+
+.btn-aurora:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.text-aurora,
+.gradient-text {
+  background: var(--text-grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* =====================================================================
+   Motion Primitives — Zero-Paint GPU BorderBeam & View Transitions
+   ===================================================================== */
+@keyframes borderBeamSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.border-beam-wrap {
+  position: relative;
+}
+
+.border-beam-ring {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.25px;
+  overflow: hidden;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0.72;
+}
+
+.border-beam-ring::before {
+  content: '';
+  position: absolute;
+  inset: -60%;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    transparent 235deg,
+    rgb(var(--c-rose) / 0.85) 288deg,
+    rgb(var(--c-peach) / 0.85) 320deg,
+    rgb(var(--c-violet) / 0.9) 348deg,
+    transparent 360deg
+  );
+  will-change: transform;
+  animation: borderBeamSpin 9s linear infinite;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.48s;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 2;
+  animation-name: themeCrossfade;
+}
+
+@keyframes themeCrossfade {
+  from {
+    opacity: 0;
+    transform: scale(1.008);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.perspective-1200 {
+  perspective: 1200px;
+}
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+.backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.pt-safe {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+.pb-safe {
+  padding-bottom: max(0.65rem, env(safe-area-inset-bottom));
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgb(var(--c-muted) / 0.3);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgb(var(--c-rose) / 0.55);
+}
+
+input[type='range'].aurora-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--chip-bg-hover);
+  outline: none;
+  cursor: pointer;
+}
+input[type='range'].aurora-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background: var(--btn-grad);
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 2px 12px rgb(var(--c-rose) / 0.5);
+  cursor: pointer;
+}
+
+/* Leaflet Map — Keyless Esri ArcGIS Dark Gray / World Street Tiles (zero API key watermark!) */
+.love-atlas-map {
+  background: #14161f !important;
+  font-family: inherit !important;
+  z-index: 0;
+}
+html[data-theme='pearl'] .love-atlas-map,
+html[data-theme='sunset'] .love-atlas-map,
+html[data-theme='sakura'] .love-atlas-map,
+html[data-theme='champagne'] .love-atlas-map,
+html[data-theme='cashmere'] .love-atlas-map {
+  background: #f3efe8 !important;
+}
+html[data-theme='espresso'] .love-atlas-map {
+  background: #1b1410 !important;
+}
+.love-atlas-map .leaflet-control-attribution {
+  background: var(--glass-bg-strong) !important;
+  color: rgb(var(--c-muted)) !important;
+  font-size: 9px !important;
+  padding: 2px 6px !important;
+  border-start-start-radius: 8px;
+}
+.love-atlas-map .leaflet-control-attribution a {
+  color: rgb(var(--c-rose)) !important;
+}
+.love-atlas-map .leaflet-control-zoom {
+  border: 1px solid var(--glass-border) !important;
+  border-radius: 12px !important;
+  overflow: hidden;
+}
+.love-atlas-map .leaflet-control-zoom a {
+  background: var(--glass-bg-strong) !important;
+  color: rgb(var(--c-ink)) !important;
+  border-color: var(--divider-color) !important;
+}
+
+@keyframes spinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+.animate-vinyl-spin {
+  animation: spinSlow 6s linear infinite;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #141522 !important;
+  }
+  .print-magazine-root {
+    background: #ffffff !important;
+    color: #141522 !important;
+    border: 1px solid #d4d4d8 !important;
+    box-shadow: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aurora-blob,
+  .animate-vinyl-spin,
+  .border-beam-ring,
+  .btn-aurora::after {
+    animation: none !important;
+  }
+}
