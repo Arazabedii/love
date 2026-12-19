@@ -28,6 +28,87 @@ function getEffectiveClientKey(): string {
   return getSavedGeminiKey() || ((import.meta.env.VITE_GEMINI_API_KEY as string | undefined)?.trim() || '');
 }
 
+export type AiModelChoice = 'helium' | 'neon';
+export type AiThinkingLevel = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
+
+export const HELIUM_LEVELS: readonly AiThinkingLevel[] = ['minimal', 'low', 'medium', 'high', 'xhigh'];
+export const NEON_LEVELS: readonly AiThinkingLevel[] = ['low', 'medium', 'high', 'xhigh'];
+
+const AI_MODEL_STORAGE = 'halo_ai_model';
+const AI_THINKING_STORAGE = 'halo_ai_thinking';
+
+export function getSavedAiModel(): AiModelChoice {
+  try {
+    const val = localStorage.getItem(AI_MODEL_STORAGE);
+    return val === 'neon' ? 'neon' : 'helium';
+  } catch {
+    return 'helium';
+  }
+}
+
+export function saveAiModel(choice: AiModelChoice): void {
+  try {
+    localStorage.setItem(AI_MODEL_STORAGE, choice);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getSavedAiThinking(): AiThinkingLevel {
+  try {
+    const val = localStorage.getItem(AI_THINKING_STORAGE);
+    if (val === 'minimal' || val === 'low' || val === 'medium' || val === 'high' || val === 'xhigh') {
+      return val;
+    }
+    return 'medium';
+  } catch {
+    return 'medium';
+  }
+}
+
+export function saveAiThinking(level: AiThinkingLevel): void {
+  try {
+    localStorage.setItem(AI_THINKING_STORAGE, level);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clampThinkingForModel(model: string, level: AiThinkingLevel): AiThinkingLevel {
+  if (model === 'gemini-4-neon' && level === 'minimal') return 'low';
+  return level;
+}
+
+function maxOutputTokensForLevel(level: AiThinkingLevel): number {
+  switch (level) {
+    case 'xhigh':
+      return 32768;
+    case 'high':
+      return 16384;
+    case 'medium':
+      return 8192;
+    case 'low':
+    case 'minimal':
+    default:
+      return 4096;
+  }
+}
+
+const HELIUM_CASCADE = [
+  'gemini-helium',
+  'gemini-4-hydrogen',
+  'gemini-3.8-flash',
+  'gemini-3.5-flash-lite'
+] as const;
+
+const NEON_CASCADE = [
+  'gemini-4-neon',
+  'gemini-helium',
+  'gemini-4-hydrogen',
+  'gemini-3.8-flash',
+  'gemini-3.5-flash-lite'
+] as const;
+
 const FAST_MODELS = [
   'gemini-3.8-flash',
   'gemini-helium',
@@ -45,10 +126,11 @@ const DEEP_MODELS = [
 
 function buildThinkingConfig(
   model: string,
-  level: 'MINIMAL' | 'LOW' | 'MEDIUM'
+  level: AiThinkingLevel
 ): Record<string, unknown> {
   if (/^gemini-(helium|4-|3\.8-)/.test(model)) {
-    return { thinkingConfig: { thinkingLevel: level } };
+    const safeLevel = clampThinkingForModel(model, level);
+    return { thinkingConfig: { thinkingLevel: safeLevel.toUpperCase() } };
   }
   return {};
 }
@@ -180,7 +262,7 @@ async function generateJsonWithFirebaseAI<T>(
             responseMimeType: 'application/json',
             temperature,
             maxOutputTokens: 2048,
-            ...buildThinkingConfig(modelName, 'MINIMAL')
+            ...buildThinkingConfig(modelName, 'minimal')
           }
         });
         const result = media
@@ -228,7 +310,7 @@ async function generateJsonWithDirectKey<T>(
               responseMimeType: 'application/json',
               temperature,
               maxOutputTokens: 2048,
-              ...buildThinkingConfig(model, 'MINIMAL')
+              ...buildThinkingConfig(model, 'minimal')
             }
           })
         }
@@ -1005,6 +1087,8 @@ export async function askLoveCompanionAdvanced(
   lang: Lang,
   options: {
     mode?: 'deep' | 'fast';
+    modelChoice?: AiModelChoice;
+    thinkingLevel?: AiThinkingLevel;
     useWebSearch?: boolean;
     imageDataUrl?: string;
     audioDataUrl?: string;
@@ -1014,11 +1098,20 @@ export async function askLoveCompanionAdvanced(
   action: CompanionAction;
   sources: GroundingSource[];
   modelUsed?: string;
+  thinkingUsed?: AiThinkingLevel;
   source: 'gemini' | 'offline';
 }> {
   const key = getEffectiveClientKey();
   const mode = options.mode || 'deep';
-  const models = mode === 'deep' ? DEEP_MODELS : FAST_MODELS;
+  const requestedLevel: AiThinkingLevel =
+    options.thinkingLevel || (mode === 'fast' ? 'minimal' : 'medium');
+  const models: readonly string[] = options.modelChoice
+    ? options.modelChoice === 'neon'
+      ? NEON_CASCADE
+      : HELIUM_CASCADE
+    : mode === 'deep'
+    ? orderModels(DEEP_MODELS, cachedDirectModel)
+    : orderModels(FAST_MODELS, cachedDirectModel);
   const img = parseInlineImage(options.imageDataUrl);
   const audio = parseInlineAudio(options.audioDataUrl);
 
@@ -1068,67 +1161,73 @@ export async function askLoveCompanionAdvanced(
     const attempts: Array<{ withSearch: boolean }> = options.useWebSearch
       ? [{ withSearch: true }, { withSearch: false }]
       : [{ withSearch: false }];
+    const directModels = options.modelChoice ? models : orderModels(models, cachedDirectModel);
 
     for (const attempt of attempts) {
-      for (const model of orderModels(models, cachedDirectModel)) {
-        try {
-          const payload: Record<string, unknown> = {
-            systemInstruction: { parts: [{ text: systemText }] },
-            contents,
-            generationConfig: {
-              temperature: mode === 'deep' ? 0.78 : 0.68,
-              maxOutputTokens: mode === 'deep' ? 8192 : 4096,
-              ...buildThinkingConfig(model, mode === 'deep' ? 'MEDIUM' : 'MINIMAL')
+      for (const model of directModels) {
+        const clamped = clampThinkingForModel(model, requestedLevel);
+        const levelsToTry: AiThinkingLevel[] = clamped === 'xhigh' ? ['xhigh', 'high'] : [clamped];
+        for (const effectiveLevel of levelsToTry) {
+          try {
+            const payload: Record<string, unknown> = {
+              systemInstruction: { parts: [{ text: systemText }] },
+              contents,
+              generationConfig: {
+                temperature: effectiveLevel === 'minimal' || effectiveLevel === 'low' ? 0.68 : 0.78,
+                maxOutputTokens: maxOutputTokensForLevel(effectiveLevel),
+                ...buildThinkingConfig(model, effectiveLevel)
+              }
+            };
+            if (attempt.withSearch) {
+              payload.tools = [{ google_search: {} }];
             }
-          };
-          if (attempt.withSearch) {
-            payload.tools = [{ google_search: {} }];
+            const res = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+              }
+            );
+            if (!res.ok) continue;
+            const data = (await res.json()) as {
+              candidates?: Array<{
+                content?: { parts?: Array<{ text?: string }> };
+                groundingMetadata?: {
+                  groundingChunks?: Array<{ web?: { title?: string; uri?: string } }>;
+                };
+              }>;
+            };
+            const cand = data.candidates?.[0];
+            const textParts = cand?.content?.parts?.map((p) => p.text || '').join('\n').trim() || '';
+            if (!textParts) continue;
+
+            cachedDirectModel = model;
+            const { cleanReply, action } = extractCompanionAction(textParts);
+            const sources: GroundingSource[] = [];
+            const seen = new Set<string>();
+            cand?.groundingMetadata?.groundingChunks?.forEach((chunk) => {
+              const uri = chunk.web?.uri;
+              if (uri && !seen.has(uri)) {
+                seen.add(uri);
+                sources.push({
+                  title: chunk.web?.title || new URL(uri).hostname.replace(/^www\./, ''),
+                  uri
+                });
+              }
+            });
+
+            return {
+              reply: cleanReply || textParts,
+              action,
+              sources: sources.slice(0, 5),
+              modelUsed: model,
+              thinkingUsed: effectiveLevel,
+              source: 'gemini'
+            };
+          } catch {
+            // try fallback level or next model
           }
-          const res = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(payload)
-            }
-          );
-          if (!res.ok) continue;
-          const data = (await res.json()) as {
-            candidates?: Array<{
-              content?: { parts?: Array<{ text?: string }> };
-              groundingMetadata?: {
-                groundingChunks?: Array<{ web?: { title?: string; uri?: string } }>;
-              };
-            }>;
-          };
-          const cand = data.candidates?.[0];
-          const textParts = cand?.content?.parts?.map((p) => p.text || '').join('\n').trim() || '';
-          if (!textParts) continue;
-
-          cachedDirectModel = model;
-          const { cleanReply, action } = extractCompanionAction(textParts);
-          const sources: GroundingSource[] = [];
-          const seen = new Set<string>();
-          cand?.groundingMetadata?.groundingChunks?.forEach((chunk) => {
-            const uri = chunk.web?.uri;
-            if (uri && !seen.has(uri)) {
-              seen.add(uri);
-              sources.push({
-                title: chunk.web?.title || new URL(uri).hostname.replace(/^www\./, ''),
-                uri
-              });
-            }
-          });
-
-          return {
-            reply: cleanReply || textParts,
-            action,
-            sources: sources.slice(0, 5),
-            modelUsed: model,
-            source: 'gemini'
-          };
-        } catch {
-          // try next model
         }
       }
     }
@@ -1147,71 +1246,81 @@ export async function askLoveCompanionAdvanced(
         role: h.role === 'user' ? ('user' as const) : ('model' as const),
         parts: [{ type: 'text' as const, text: h.text }]
       }));
+      const fbModels: readonly string[] = options.modelChoice
+        ? options.modelChoice === 'neon'
+          ? NEON_CASCADE
+          : HELIUM_CASCADE
+        : orderModels(mode === 'deep' ? DEEP_MODELS : FAST_MODELS, cachedFirebaseModel);
 
       for (const attempt of fbAttempts) {
-        for (const modelName of orderModels(models, cachedFirebaseModel)) {
-          try {
-            const model = getGenerativeModel(ai, {
-              model: modelName,
-              systemInstruction: systemText,
-              ...(attempt.withSearch ? { tools: [{ googleSearch: {} }] } : {}),
-              generationConfig: {
-                temperature: mode === 'deep' ? 0.78 : 0.68,
-                maxOutputTokens: mode === 'deep' ? 8192 : 4096,
-                ...buildThinkingConfig(modelName, mode === 'deep' ? 'MEDIUM' : 'MINIMAL')
-              }
-            });
-            const userParts: Array<
-              | { type: 'text'; text: string }
-              | { type: 'inlineData'; inlineData: { mimeType: string; data: string } }
-            > = [{ type: 'text', text: message }];
-            if (img) userParts.push({ type: 'inlineData', inlineData: img });
-            if (audio) userParts.push({ type: 'inlineData', inlineData: audio });
-
-            const reqContents = [
-              ...fbHistory,
-              {
-                role: 'user' as const,
-                parts: userParts
-              }
-            ];
-            const result = await model.generateContent({ contents: reqContents });
-            const rawText = result.response.text()?.trim() || '';
-            if (!rawText) continue;
-
-            cachedFirebaseModel = modelName;
-            const { cleanReply, action } = extractCompanionAction(rawText);
-            const sources: GroundingSource[] = [];
-            const seen = new Set<string>();
-            const gm = (
-              result.response.candidates?.[0] as
-                | { groundingMetadata?: { groundingChunks?: Array<{ web?: { title?: string; uri?: string } }> } }
-                | undefined
-            )?.groundingMetadata;
-            gm?.groundingChunks?.forEach((chunk) => {
-              const uri = chunk.web?.uri;
-              if (uri && !seen.has(uri)) {
-                seen.add(uri);
-                try {
-                  sources.push({
-                    title: chunk.web?.title || new URL(uri).hostname.replace(/^www\./, ''),
-                    uri
-                  });
-                } catch {
-                  // skip malformed URL
+        for (const modelName of fbModels) {
+          const clamped = clampThinkingForModel(modelName, requestedLevel);
+          const levelsToTry: AiThinkingLevel[] = clamped === 'xhigh' ? ['xhigh', 'high'] : [clamped];
+          for (const effectiveLevel of levelsToTry) {
+            try {
+              const model = getGenerativeModel(ai, {
+                model: modelName,
+                systemInstruction: systemText,
+                ...(attempt.withSearch ? { tools: [{ googleSearch: {} }] } : {}),
+                generationConfig: {
+                  temperature: effectiveLevel === 'minimal' || effectiveLevel === 'low' ? 0.68 : 0.78,
+                  maxOutputTokens: maxOutputTokensForLevel(effectiveLevel),
+                  ...buildThinkingConfig(modelName, effectiveLevel)
                 }
-              }
-            });
+              });
+              const userParts: Array<
+                | { type: 'text'; text: string }
+                | { type: 'inlineData'; inlineData: { mimeType: string; data: string } }
+              > = [{ type: 'text', text: message }];
+              if (img) userParts.push({ type: 'inlineData', inlineData: img });
+              if (audio) userParts.push({ type: 'inlineData', inlineData: audio });
 
-            return {
-              reply: cleanReply || rawText,
-              action,
-              sources: sources.slice(0, 5),
-              modelUsed: modelName,
-              source: 'gemini'
-            };
-          } catch {
-            // try next model in cascade
+              const reqContents = [
+                ...fbHistory,
+                {
+                  role: 'user' as const,
+                  parts: userParts
+                }
+              ];
+              const result = await model.generateContent({ contents: reqContents });
+              const rawText = result.response.text()?.trim() || '';
+              if (!rawText) continue;
+
+              cachedFirebaseModel = modelName;
+              const { cleanReply, action } = extractCompanionAction(rawText);
+              const sources: GroundingSource[] = [];
+              const seen = new Set<string>();
+              const gm = (
+                result.response.candidates?.[0] as
+                  | { groundingMetadata?: { groundingChunks?: Array<{ web?: { title?: string; uri?: string } }> } }
+                  | undefined
+              )?.groundingMetadata;
+              gm?.groundingChunks?.forEach((chunk) => {
+                const uri = chunk.web?.uri;
+                if (uri && !seen.has(uri)) {
+                  seen.add(uri);
+                  try {
+                    sources.push({
+                      title: chunk.web?.title || new URL(uri).hostname.replace(/^www\./, ''),
+                      uri
+                    });
+                  } catch {
+                    // skip malformed URL
+                  }
+                }
+              });
+
+              return {
+                reply: cleanReply || rawText,
+                action,
+                sources: sources.slice(0, 5),
+                modelUsed: modelName,
+                thinkingUsed: effectiveLevel,
+                source: 'gemini'
+              };
+            } catch {
+              // try fallback level or next model in cascade
+            }
           }
         }
       }

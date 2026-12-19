@@ -28,9 +28,17 @@ import { useLove } from '../context/LoveContext';
 import { loadAiMemoryNotes, saveAiMemoryNotes, savePrivateAiKey } from '../services/firebase';
 import {
   askLoveCompanionAdvanced,
+  getSavedAiModel,
+  getSavedAiThinking,
+  HELIUM_LEVELS,
   isGeminiLiveConfigured,
+  NEON_LEVELS,
+  saveAiModel,
+  saveAiThinking,
   saveGeminiKey,
   transcribeAudioWithGemini,
+  type AiModelChoice,
+  type AiThinkingLevel,
   type CompanionAction,
   type CoupleFullContext,
   type GroundingSource
@@ -56,6 +64,7 @@ interface CompanionMsg {
   action?: CompanionAction;
   sources?: GroundingSource[];
   modelUsed?: string;
+  thinkingUsed?: AiThinkingLevel;
   source?: 'gemini' | 'offline';
 }
 
@@ -137,8 +146,44 @@ export const LoveAICompanionModal: React.FC = () => {
     showToast
   } = useLove();
 
-  const [mode, setMode] = useState<'deep' | 'fast'>('deep');
+  const [modelChoice, setModelChoice] = useState<AiModelChoice>(() => getSavedAiModel());
+  const [thinkingLevel, setThinkingLevel] = useState<AiThinkingLevel>(() => {
+    const savedModel = getSavedAiModel();
+    const savedLevel = getSavedAiThinking();
+    return savedModel === 'neon' && savedLevel === 'minimal' ? 'low' : savedLevel;
+  });
   const [useWeb, setUseWeb] = useState(true);
+
+  const handleSelectModel = (choice: AiModelChoice) => {
+    setModelChoice(choice);
+    saveAiModel(choice);
+    if (choice === 'neon' && thinkingLevel === 'minimal') {
+      setThinkingLevel('low');
+      saveAiThinking('low');
+    }
+  };
+
+  const handleSelectThinking = (level: AiThinkingLevel) => {
+    setThinkingLevel(level);
+    saveAiThinking(level);
+  };
+
+  const levelLabel = (lvl: AiThinkingLevel): string => {
+    switch (lvl) {
+      case 'minimal':
+        return t.ai.levelMinimal;
+      case 'low':
+        return t.ai.levelLow;
+      case 'medium':
+        return t.ai.levelMedium;
+      case 'high':
+        return t.ai.levelHigh;
+      case 'xhigh':
+        return t.ai.levelXHigh;
+    }
+  };
+
+  const availableLevels = modelChoice === 'neon' ? NEON_LEVELS : HELIUM_LEVELS;
   const [aiReady, setAiReady] = useState(isGeminiLiveConfigured());
   const [inlineKey, setInlineKey] = useState('');
   const [imagePreview, setImagePreview] = useState<string | undefined>();
@@ -433,7 +478,7 @@ export const LoveAICompanionModal: React.FC = () => {
           : userMsg.text,
         buildContext(),
         lang,
-        { mode, useWebSearch: useWeb, imageDataUrl: attached, audioDataUrl }
+        { modelChoice, thinkingLevel, useWebSearch: useWeb, imageDataUrl: attached, audioDataUrl }
       );
       setMessages((prev) => [
         ...prev,
@@ -444,6 +489,7 @@ export const LoveAICompanionModal: React.FC = () => {
           action: res.action,
           sources: res.sources,
           modelUsed: res.modelUsed,
+          thinkingUsed: res.thinkingUsed,
           source: res.source
         }
       ]);
@@ -507,29 +553,6 @@ export const LoveAICompanionModal: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-1.5">
-            <div className="surface-inset inline-flex rounded-full p-0.5 text-[10px] font-semibold">
-              <button
-                type="button"
-                onClick={() => setMode('deep')}
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition ${
-                  mode === 'deep' ? 'pill-active' : 'text-muted'
-                }`}
-              >
-                <Sparkles className="h-3 w-3 text-violetfx" />
-                {t.ai.deepMode}
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode('fast')}
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition ${
-                  mode === 'fast' ? 'pill-active' : 'text-muted'
-                }`}
-              >
-                <Zap className="h-3 w-3 text-peachfx" />
-                {t.ai.fastMode}
-              </button>
-            </div>
-
             <button
               type="button"
               onClick={() => setUseWeb((v) => !v)}
@@ -694,6 +717,52 @@ export const LoveAICompanionModal: React.FC = () => {
         ) : (
           <>
 
+        {/* Sleek Model (Helium / Neon) & Thinking Level Strip */}
+        {!callActive && (
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 pb-0.5">
+            <div className="surface-inset inline-flex shrink-0 rounded-full p-0.5 text-[10px] font-semibold">
+              <button
+                type="button"
+                data-testid="ai-model-helium"
+                onClick={() => handleSelectModel('helium')}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition ${
+                  modelChoice === 'helium' ? 'pill-active' : 'text-muted hover:text-ink'
+                }`}
+              >
+                <Sparkles className="h-3 w-3 text-violetfx" />
+                {t.ai.modelHelium}
+              </button>
+              <button
+                type="button"
+                data-testid="ai-model-neon"
+                onClick={() => handleSelectModel('neon')}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition ${
+                  modelChoice === 'neon' ? 'pill-active' : 'text-muted hover:text-ink'
+                }`}
+              >
+                <Zap className="h-3 w-3 text-peachfx" />
+                {t.ai.modelNeon}
+              </button>
+            </div>
+
+            <div className="no-scrollbar surface-inset inline-flex max-w-full items-center overflow-x-auto rounded-full p-0.5 text-[10px] font-semibold">
+              {availableLevels.map((lvl) => (
+                <button
+                  key={lvl}
+                  type="button"
+                  data-testid={`ai-level-${lvl}`}
+                  onClick={() => handleSelectThinking(lvl)}
+                  className={`shrink-0 rounded-full px-2 py-1 transition ${
+                    thinkingLevel === lvl ? 'pill-active' : 'text-muted hover:text-ink'
+                  }`}
+                >
+                  {levelLabel(lvl)}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Inline Halo AI Long-Term Memory Drawer */}
         {showMemory && !callActive && (
           <div className="surface-inset mt-2.5 rounded-2xl p-3 space-y-2">
@@ -808,6 +877,7 @@ export const LoveAICompanionModal: React.FC = () => {
                 {m.modelUsed && (
                   <p className="mt-1.5 text-[9px] font-semibold uppercase tracking-wider text-muted">
                     ✦ {m.modelUsed}
+                    {m.thinkingUsed ? ` · ${m.thinkingUsed}` : ''}
                   </p>
                 )}
               </div>
