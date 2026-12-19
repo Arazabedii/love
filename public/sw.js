@@ -1,4 +1,4 @@
-const CACHE_NAME = 'halo-v1.1';
+const CACHE_NAME = 'halo-v1.2';
 const STATIC_ASSETS = [
   './',
   './index.html',

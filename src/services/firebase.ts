@@ -319,10 +319,20 @@ export async function signInWithGoogle(): Promise<{ user?: UserProfile; needsUse
     return { user: profile, needsUsername: !profile.username };
   } catch (err: unknown) {
     const code = (err as { code?: string })?.code || '';
-    if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
-      await signInWithRedirect(auth, provider);
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
       return {};
     }
+    if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+      try {
+        await signInWithRedirect(auth, provider);
+        return {};
+      } catch (redirErr: unknown) {
+        const redirCode = (redirErr as { code?: string })?.code || '';
+        console.warn('[Halo Auth]', redirCode || redirErr);
+        return { error: 'errGoogle' };
+      }
+    }
+    console.warn('[Halo Auth]', code || err);
     return { error: 'errGoogle' };
   }
 }
@@ -508,13 +518,37 @@ export function observeAuthSession(
   onUser: (profile: UserProfile | null) => void
 ): () => void {
   if (isFirebaseReady() && auth && db) {
+    void getRedirectResult(auth).catch((err: unknown) => {
+      const code = (err as { code?: string })?.code || '';
+      if (code) console.warn('[Halo Auth Redirect]', code);
+    });
     return onAuthStateChanged(auth, async (fbUser) => {
       if (!fbUser) {
         onUser(null);
         return;
       }
-      const profile = await fetchOrCreateCloudUserStub(fbUser);
-      onUser(profile);
+      try {
+        const profile = await fetchOrCreateCloudUserStub(fbUser);
+        onUser(profile);
+      } catch (err: unknown) {
+        console.warn('[Halo Auth Stub]', err);
+        const gProvider = fbUser.providerData?.find((p) => p.providerId === 'google.com');
+        const authEmail = gProvider?.email || fbUser.email || undefined;
+        const authPhoto = gProvider?.photoURL || fbUser.photoURL || undefined;
+        const authName = gProvider?.displayName || fbUser.displayName || authEmail?.split('@')[0] || 'User';
+        onUser({
+          uid: fbUser.uid,
+          username: '',
+          displayName: authName,
+          email: authEmail,
+          photoUrl: authPhoto,
+          avatarGradient: randomGradient(fbUser.uid),
+          spaceId: null,
+          partnerUid: null,
+          preferredLang: 'en',
+          createdAt: Date.now()
+        });
+      }
     });
   }
 
