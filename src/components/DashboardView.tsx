@@ -35,6 +35,7 @@ import type { LoveLanguageKey } from '../types';
 import { AvatarOrb, SPATIAL_EASE } from './GlassUI';
 import { BlurFade, BorderBeam, NumberTicker, SpotlightCard } from './MotionPrimitives';
 import { MotionSticker } from './MotionStickers';
+import { RhythmPanel } from './RhythmPanel';
 
 const MILESTONES = [30, 100, 180, 365, 500, 1000] as const;
 const LOVE_LANGUAGE_KEYS: LoveLanguageKey[] = ['words', 'time', 'touch', 'acts', 'gifts'];
@@ -1102,6 +1103,9 @@ export const DashboardView: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Shared Rhythm Calendar & Smart Countdowns (Wave-2 #8) */}
+      <RhythmPanel />
     </motion.div>
   );
 };

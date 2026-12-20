@@ -160,7 +160,7 @@ export async function renderRelationshipShareCard(input: ShareCardInput): Promis
 
   ctx.fillStyle = muted;
   ctx.font = '500 24px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText('velvetlove.web.app', W / 2, 1170);
+  ctx.fillText('stayhalo.web.app', W / 2, 1170);
 
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((blob) => {

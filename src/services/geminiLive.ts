@@ -27,8 +27,7 @@ export interface LiveCallController {
 const LIVE_MODELS = [
   'gemini-4-live',
   'gemini-live-duplex-1',
-  'gemini-live-1',
-  'gemini-live-2.5-flash-preview'
+  'gemini-live-1'
 ] as const;
 
 const SPEECH_LANG: Record<Lang, string> = {

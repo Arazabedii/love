@@ -46,6 +46,21 @@
       "short_name": "Dual",
       "url": "./?action=dualMoment",
       "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Nightstand",
+      "short_name": "Sleep",
+      "url": "./?action=nightstand",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
     }
-  ]
+  ],
+  "share_target": {
+    "action": "./",
+    "method": "GET",
+    "params": {
+      "title": "shareTitle",
+      "text": "shareText",
+      "url": "shareUrl"
+    }
+  }
 }

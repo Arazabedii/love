@@ -8,7 +8,8 @@ import {
   Heart,
   Infinity as InfinityIcon,
   Orbit,
-  Palette
+  Palette,
+  Trees
 } from 'lucide-react';
 import { useLove } from '../context/LoveContext';
 import { SCENE_MODELS, THEME_LIST } from '../data/themes';
@@ -23,7 +24,8 @@ const SCENE_ICONS: Record<SceneModelKey, React.ComponentType<{ className?: strin
   galaxy: Orbit,
   planet: Globe,
   lotus: Flower2,
-  prism: InfinityIcon
+  prism: InfinityIcon,
+  sanctuary: Trees
 };
 
 interface ThemeLangControlsProps {
@@ -156,7 +158,7 @@ export const ThemeLangControls: React.FC<ThemeLangControlsProps> = ({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 4, scale: 0.96 }}
               transition={{ duration: 0.18, ease: SPATIAL_EASE }}
-              className={`glass-strong absolute top-full ${popoverPos} z-[70] mt-2 w-[284px] sm:w-[300px] rounded-2xl p-2 shadow-elevated`}
+              className={`glass-strong absolute top-full ${popoverPos} z-[70] mt-2 w-[310px] sm:w-[348px] rounded-2xl p-2 shadow-elevated`}
             >
               <p className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
                 {t.dashboard.themesHeading}

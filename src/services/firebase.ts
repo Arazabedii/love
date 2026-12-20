@@ -13,26 +13,7 @@ import {
   type Auth,
   type User as FirebaseUser
 } from 'firebase/auth';
-import {
-  getFirestore,
-  initializeFirestore,
-  persistentLocalCache,
-  persistentMultipleTabManager,
-  doc,
-  getDoc,
-  setDoc,
-  updateDoc,
-  deleteDoc,
-  collection,
-  query,
-  where,
-  orderBy,
-  limit,
-  getDocs,
-  onSnapshot,
-  writeBatch,
-  type Firestore
-} from 'firebase/firestore';
+import type { Firestore } from 'firebase/firestore';
 import { AVATAR_GRADIENTS, createInitialSpaceData } from '../data/defaults';
 import { compressImageToDataUrl } from '../utils/media';
 import type {
@@ -109,9 +90,13 @@ export const DEFAULT_FIREBASE_CONFIG: FirebaseRuntimeConfig = {
 
 let activeConfig: FirebaseRuntimeConfig | null =
   getSavedRuntimeFirebaseConfig() || getEnvFirebaseConfig() || DEFAULT_FIREBASE_CONFIG;
+type FirestoreModule = typeof import('firebase/firestore');
+
 let app: FirebaseApp | null = null;
 let auth: Auth | null = null;
 let db: Firestore | null = null;
+let fsMod: FirestoreModule | null = null;
+let fsPromise: Promise<{ db: Firestore; fs: FirestoreModule } | null> | null = null;
 
 function stripUndefined<T>(value: T): T {
   if (Array.isArray(value)) {
@@ -152,30 +137,50 @@ function initFirebaseIfNeeded(): void {
           .catch(() => undefined);
       }
       auth = getAuth(app);
-      try {
-        db = initializeFirestore(app, {
-          ignoreUndefinedProperties: true,
-          localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
-        });
-      } catch {
-        try {
-          db = initializeFirestore(app, { ignoreUndefinedProperties: true });
-        } catch {
-          db = getFirestore(app);
-        }
-      }
     }
   } catch {
     app = null;
     auth = null;
     db = null;
+    fsMod = null;
+    fsPromise = null;
   }
+}
+
+async function ensureFirestore(): Promise<{ db: Firestore; fs: FirestoreModule } | null> {
+  if (!app) return null;
+  if (db && fsMod) return { db, fs: fsMod };
+  if (!fsPromise) {
+    fsPromise = import('firebase/firestore')
+      .then((mod) => {
+        if (!app) return null;
+        fsMod = mod;
+        try {
+          db = mod.initializeFirestore(app, {
+            ignoreUndefinedProperties: true,
+            localCache: mod.persistentLocalCache({ tabManager: mod.persistentMultipleTabManager() })
+          });
+        } catch {
+          try {
+            db = mod.initializeFirestore(app, { ignoreUndefinedProperties: true });
+          } catch {
+            db = mod.getFirestore(app);
+          }
+        }
+        return { db, fs: mod };
+      })
+      .catch(() => {
+        fsPromise = null;
+        return null;
+      });
+  }
+  return fsPromise;
 }
 
 initFirebaseIfNeeded();
 
 export function isFirebaseReady(): boolean {
-  return Boolean(app && auth && db);
+  return Boolean(app && auth);
 }
 
 export function getActiveFirebaseProjectId(): string | null {
@@ -197,6 +202,8 @@ export async function reloadFirebaseWithConfig(cfg: FirebaseRuntimeConfig | null
   app = null;
   auth = null;
   db = null;
+  fsMod = null;
+  fsPromise = null;
   activeConfig = cfg || getEnvFirebaseConfig() || DEFAULT_FIREBASE_CONFIG;
   if (cfg) saveRuntimeFirebaseConfig(cfg);
   else clearRuntimeFirebaseConfig();
@@ -308,7 +315,7 @@ export async function checkRedirectAuthResult(): Promise<FirebaseUser | null> {
 }
 
 export async function signInWithGoogle(): Promise<{ user?: UserProfile; needsUsername?: boolean; error?: string }> {
-  if (!isFirebaseReady() || !auth || !db) {
+  if (!isFirebaseReady() || !auth) {
     return { error: 'googleLocalHint' };
   }
   const provider = new GoogleAuthProvider();
@@ -362,7 +369,7 @@ export function getFirebaseAuthIdentity(): {
 }
 
 export async function syncGoogleAccountProfile(profile: UserProfile): Promise<UserProfile | null> {
-  if (!isFirebaseReady() || !auth?.currentUser || !db) return null;
+  if (!isFirebaseReady() || !auth?.currentUser) return null;
   try {
     await auth.currentUser.reload();
   } catch {
@@ -382,8 +389,11 @@ export async function syncGoogleAccountProfile(profile: UserProfile): Promise<Us
 }
 
 async function fetchOrCreateCloudUserStub(fbUser: FirebaseUser): Promise<UserProfile> {
-  const userRef = doc(db!, 'users', fbUser.uid);
-  const snap = await getDoc(userRef);
+  const ctx = await ensureFirestore();
+  if (!ctx) throw new Error('Firestore unavailable');
+  const { db: fdb, fs } = ctx;
+  const userRef = fs.doc(fdb, 'users', fbUser.uid);
+  const snap = await fs.getDoc(userRef);
   const gProvider = fbUser.providerData?.find((p) => p.providerId === 'google.com');
   const authEmail = gProvider?.email || fbUser.email || undefined;
   const authPhoto = gProvider?.photoURL || fbUser.photoURL || undefined;
@@ -415,7 +425,7 @@ async function fetchOrCreateCloudUserStub(fbUser: FirebaseUser): Promise<UserPro
     preferredLang: 'en',
     createdAt: Date.now()
   };
-  await setDoc(userRef, stripUndefined(stub));
+  await fs.setDoc(userRef, stripUndefined(stub));
   return stub;
 }
 
@@ -430,8 +440,11 @@ export async function signUpWithEmail(
   if (!e || !password || !name) return { error: 'errFields' };
   if (password.length < 6) return { error: 'errPassword' };
 
-  if (isFirebaseReady() && auth && db) {
+  if (isFirebaseReady() && auth) {
     try {
+      const ctx = await ensureFirestore();
+      if (!ctx) return { error: 'errInvalid' };
+      const { db: fdb, fs } = ctx;
       const cred = await createUserWithEmailAndPassword(auth, e, password);
       await updateProfile(cred.user, { displayName: name });
       const stub: UserProfile = {
@@ -445,7 +458,7 @@ export async function signUpWithEmail(
         preferredLang,
         createdAt: Date.now()
       };
-      await setDoc(doc(db, 'users', cred.user.uid), stripUndefined(stub));
+      await fs.setDoc(fs.doc(fdb, 'users', cred.user.uid), stripUndefined(stub));
       return { user: stub, needsUsername: true };
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code || '';
@@ -484,7 +497,7 @@ export async function signInWithEmail(
   const e = email.trim().toLowerCase();
   if (!e || !password) return { error: 'errFields' };
 
-  if (isFirebaseReady() && auth && db) {
+  if (isFirebaseReady() && auth) {
     try {
       const cred = await signInWithEmailAndPassword(auth, e, password);
       const profile = await fetchOrCreateCloudUserStub(cred.user);
@@ -517,7 +530,7 @@ export async function signOutCurrent(): Promise<void> {
 export function observeAuthSession(
   onUser: (profile: UserProfile | null) => void
 ): () => void {
-  if (isFirebaseReady() && auth && db) {
+  if (isFirebaseReady() && auth) {
     void getRedirectResult(auth).catch((err: unknown) => {
       const code = (err as { code?: string })?.code || '';
       if (code) console.warn('[Halo Auth Redirect]', code);
@@ -568,10 +581,19 @@ export function subscribeMyProfile(
   uid: string,
   onUpdate: (profile: UserProfile) => void
 ): () => void {
-  if (isFirebaseReady() && db) {
-    return onSnapshot(doc(db, 'users', uid), (snap) => {
-      if (snap.exists()) onUpdate(snap.data() as UserProfile);
+  if (isFirebaseReady()) {
+    let cancelled = false;
+    let unsub: (() => void) | null = null;
+    void ensureFirestore().then((ctx) => {
+      if (cancelled || !ctx) return;
+      unsub = ctx.fs.onSnapshot(ctx.fs.doc(ctx.db, 'users', uid), (snap) => {
+        if (snap.exists()) onUpdate(snap.data() as UserProfile);
+      });
     });
+    return () => {
+      cancelled = true;
+      unsub?.();
+    };
   }
 
   const onStorage = (e: StorageEvent) => {
@@ -589,8 +611,10 @@ export async function checkUsernameAvailable(raw: string): Promise<boolean> {
   const uname = normalizeUsername(raw);
   if (!isValidUsername(uname)) return false;
 
-  if (isFirebaseReady() && db) {
-    const snap = await getDoc(doc(db, 'usernames', uname));
+  if (isFirebaseReady()) {
+    const ctx = await ensureFirestore();
+    if (!ctx) return false;
+    const snap = await ctx.fs.getDoc(ctx.fs.doc(ctx.db, 'usernames', uname));
     return !snap.exists();
   }
   const map = readLocalUsernames();
@@ -624,11 +648,14 @@ export async function claimUsername(
     displayName: name
   };
 
-  if (isFirebaseReady() && db) {
-    const batch = writeBatch(db);
+  if (isFirebaseReady()) {
+    const ctx = await ensureFirestore();
+    if (!ctx) return { error: 'checkInvalid' };
+    const { db: fdb, fs } = ctx;
+    const batch = fs.writeBatch(fdb);
     // Strictly public-safe directory doc (NO email/PII!)
-    batch.set(doc(db, 'usernames', uname), stripUndefined(publicCard));
-    batch.update(doc(db, 'users', profile.uid), {
+    batch.set(fs.doc(fdb, 'usernames', uname), stripUndefined(publicCard));
+    batch.update(fs.doc(fdb, 'users', profile.uid), {
       username: uname,
       displayName: name
     });
@@ -658,16 +685,19 @@ export async function searchUsersByUsername(
   const q = normalizeUsername(rawQuery);
   if (!q) return [];
 
-  if (isFirebaseReady() && db) {
-    const colRef = collection(db, 'usernames');
-    const firestoreQ = query(
+  if (isFirebaseReady()) {
+    const ctx = await ensureFirestore();
+    if (!ctx) return [];
+    const { db: fdb, fs } = ctx;
+    const colRef = fs.collection(fdb, 'usernames');
+    const firestoreQ = fs.query(
       colRef,
-      where('username', '>=', q),
-      where('username', '<=', `${q}\uf8ff`),
-      orderBy('username'),
-      limit(10)
+      fs.where('username', '>=', q),
+      fs.where('username', '<=', `${q}\uf8ff`),
+      fs.orderBy('username'),
+      fs.limit(10)
     );
-    const snap = await getDocs(firestoreQ);
+    const snap = await fs.getDocs(firestoreQ);
     return snap.docs
       .map((d) => d.data() as PublicUserCard)
       .filter((u) => u.uid !== myUid);
@@ -703,18 +733,21 @@ export async function sendConnectionRequest(
     updatedAt: now
   };
 
-  if (isFirebaseReady() && db) {
-    const refDoc = doc(db, 'connectionRequests', id);
-    const existing = await getDoc(refDoc);
+  if (isFirebaseReady()) {
+    const ctx = await ensureFirestore();
+    if (!ctx) return { error: 'alreadyRequested' };
+    const { db: fdb, fs } = ctx;
+    const refDoc = fs.doc(fdb, 'connectionRequests', id);
+    const existing = await fs.getDoc(refDoc);
     if (existing.exists()) {
       const st = existing.data()?.status;
       if (st === 'pending') return { error: 'alreadyRequested' };
       if (st === 'declined') {
-        await updateDoc(refDoc, { status: 'pending', updatedAt: now });
+        await fs.updateDoc(refDoc, { status: 'pending', updatedAt: now });
         return { req: { ...(existing.data() as ConnectionRequest), status: 'pending', updatedAt: now } };
       }
     }
-    await setDoc(refDoc, stripUndefined(req));
+    await fs.setDoc(refDoc, stripUndefined(req));
     return { req };
   }
 
@@ -731,30 +764,38 @@ export function subscribeConnectionRequests(
   myUid: string,
   onUpdate: (incoming: ConnectionRequest[], outgoing: ConnectionRequest[]) => void
 ): () => void {
-  if (isFirebaseReady() && db) {
+  if (isFirebaseReady()) {
+    let cancelled = false;
+    let u1: (() => void) | null = null;
+    let u2: (() => void) | null = null;
     let inc: ConnectionRequest[] = [];
     let out: ConnectionRequest[] = [];
     const emit = () => onUpdate(inc, out);
 
-    const u1 = onSnapshot(
-      query(collection(db, 'connectionRequests'), where('toUid', '==', myUid)),
-      (snap) => {
-        inc = snap.docs.map((d) => d.data() as ConnectionRequest);
-        emit();
-      },
-      () => undefined
-    );
-    const u2 = onSnapshot(
-      query(collection(db, 'connectionRequests'), where('fromUid', '==', myUid)),
-      (snap) => {
-        out = snap.docs.map((d) => d.data() as ConnectionRequest);
-        emit();
-      },
-      () => undefined
-    );
+    void ensureFirestore().then((ctx) => {
+      if (cancelled || !ctx) return;
+      const { db: fdb, fs } = ctx;
+      u1 = fs.onSnapshot(
+        fs.query(fs.collection(fdb, 'connectionRequests'), fs.where('toUid', '==', myUid)),
+        (snap) => {
+          inc = snap.docs.map((d) => d.data() as ConnectionRequest);
+          emit();
+        },
+        () => undefined
+      );
+      u2 = fs.onSnapshot(
+        fs.query(fs.collection(fdb, 'connectionRequests'), fs.where('fromUid', '==', myUid)),
+        (snap) => {
+          out = snap.docs.map((d) => d.data() as ConnectionRequest);
+          emit();
+        },
+        () => undefined
+      );
+    });
     return () => {
-      u1();
-      u2();
+      cancelled = true;
+      u1?.();
+      u2?.();
     };
   }
 
@@ -786,11 +827,14 @@ export async function respondConnectionRequest(
   const now = Date.now();
 
   if (!accept) {
-    if (isFirebaseReady() && db) {
-      await updateDoc(doc(db, 'connectionRequests', req.id), {
-        status: 'declined',
-        updatedAt: now
-      });
+    if (isFirebaseReady()) {
+      const ctx = await ensureFirestore();
+      if (ctx) {
+        await ctx.fs.updateDoc(ctx.fs.doc(ctx.db, 'connectionRequests', req.id), {
+          status: 'declined',
+          updatedAt: now
+        });
+      }
     } else {
       const next = readLocalRequests().map((r) =>
         r.id === req.id ? { ...r, status: 'declined' as const, updatedAt: now } : r
@@ -819,23 +863,26 @@ export async function respondConnectionRequest(
   };
   const initialSpace = createInitialSpaceData(spaceId, memberA, memberB);
 
-  if (isFirebaseReady() && db) {
-    const batch = writeBatch(db);
-    batch.set(doc(db, 'spaces', spaceId), stripUndefined(initialSpace.config), { merge: true });
-    batch.update(doc(db, 'connectionRequests', req.id), { status: 'accepted', updatedAt: now });
-    batch.update(doc(db, 'users', req.fromUid), { spaceId, partnerUid: myProfile.uid });
-    batch.update(doc(db, 'users', myProfile.uid), { spaceId, partnerUid: req.fromUid });
-    batch.set(doc(db, 'spaces', spaceId, 'messages', initialSpace.messages[0].id), stripUndefined(initialSpace.messages[0]));
+  if (isFirebaseReady()) {
+    const ctx = await ensureFirestore();
+    if (!ctx) return {};
+    const { db: fdb, fs } = ctx;
+    const batch = fs.writeBatch(fdb);
+    batch.set(fs.doc(fdb, 'spaces', spaceId), stripUndefined(initialSpace.config), { merge: true });
+    batch.update(fs.doc(fdb, 'connectionRequests', req.id), { status: 'accepted', updatedAt: now });
+    batch.update(fs.doc(fdb, 'users', req.fromUid), { spaceId, partnerUid: myProfile.uid });
+    batch.update(fs.doc(fdb, 'users', myProfile.uid), { spaceId, partnerUid: req.fromUid });
+    batch.set(fs.doc(fdb, 'spaces', spaceId, 'messages', initialSpace.messages[0].id), stripUndefined(initialSpace.messages[0]));
     initialSpace.dailyQuestions.forEach((q) => {
-      batch.set(doc(db!, 'spaces', spaceId, 'dailyQuestions', q.id), stripUndefined(q));
+      batch.set(fs.doc(fdb, 'spaces', spaceId, 'dailyQuestions', q.id), stripUndefined(q));
     });
     initialSpace.coupons.forEach((c) => {
-      batch.set(doc(db!, 'spaces', spaceId, 'coupons', c.id), stripUndefined(c));
+      batch.set(fs.doc(fdb, 'spaces', spaceId, 'coupons', c.id), stripUndefined(c));
     });
     initialSpace.dateMatch.forEach((d) => {
-      batch.set(doc(db!, 'spaces', spaceId, 'dateMatch', d.id), stripUndefined(d));
+      batch.set(fs.doc(fdb, 'spaces', spaceId, 'dateMatch', d.id), stripUndefined(d));
     });
-    batch.set(doc(db, 'spaces', spaceId, 'presence', 'state'), stripUndefined(initialSpace.presence));
+    batch.set(fs.doc(fdb, 'spaces', spaceId, 'presence', 'state'), stripUndefined(initialSpace.presence));
     await batch.commit();
     return { spaceId };
   }
@@ -863,7 +910,13 @@ export async function respondConnectionRequest(
 /* -------------------- Real-Time Space Sync -------------------- */
 export function loadLocalSpaceFallback(spaceId: string, myCard: PublicUserCard, partnerCard?: PublicUserCard): LoveSpaceData {
   const existing = readLocalSpace(spaceId);
-  if (existing) return existing;
+  if (existing) {
+    return {
+      ...existing,
+      passportStamps: Array.isArray(existing.passportStamps) ? existing.passportStamps : [],
+      rhythmEvents: Array.isArray(existing.rhythmEvents) ? existing.rhythmEvents : []
+    };
+  }
   const fallbackPartner: PublicUserCard = partnerCard || {
     uid: 'partner',
     username: 'partner',
@@ -886,12 +939,15 @@ export async function syncCloudDoc(
   docId: string,
   payload: Record<string, unknown>
 ): Promise<void> {
-  if (!isFirebaseReady() || !db) return;
+  if (!isFirebaseReady()) return;
   try {
+    const ctx = await ensureFirestore();
+    if (!ctx) return;
+    const { db: fdb, fs } = ctx;
     const target = subcollection
-      ? doc(db, 'spaces', spaceId, subcollection, docId)
-      : doc(db, 'spaces', spaceId);
-    await setDoc(target, stripUndefined(payload), { merge: true });
+      ? fs.doc(fdb, 'spaces', spaceId, subcollection, docId)
+      : fs.doc(fdb, 'spaces', spaceId);
+    await fs.setDoc(target, stripUndefined(payload), { merge: true });
   } catch {
     // keep optimistic local update
   }
@@ -901,83 +957,93 @@ export function subscribeSpaceData(
   spaceId: string,
   onPatch: (patch: Partial<LoveSpaceData>) => void
 ): () => void {
-  if (isFirebaseReady() && db) {
+  if (isFirebaseReady()) {
+    let cancelled = false;
+    let spaceUnsub: (() => void) | null = null;
     let subUnsubs: (() => void)[] = [];
     let subsAttached = false;
 
-    const attachSubs = () => {
-      if (subsAttached || !db) return;
-      subsAttached = true;
+    void ensureFirestore().then((ctx) => {
+      if (cancelled || !ctx) return;
+      const { db: fdb, fs } = ctx;
 
-      subUnsubs.push(
-        onSnapshot(
-          query(collection(db, 'spaces', spaceId, 'messages'), orderBy('createdAt', 'asc')),
-          (snap) => {
-            const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as ChatMessage);
-            onPatch({ messages: rows });
-          },
-          () => undefined
-        )
-      );
+      const attachSubs = () => {
+        if (subsAttached || cancelled) return;
+        subsAttached = true;
 
-      const cols = [
-        'dailyQuestions',
-        'envelopes',
-        'watchList',
-        'coupons',
-        'dateMatch',
-        'mixtape',
-        'memories',
-        'gratitudeJar',
-        'softLandings',
-        'issues'
-      ] as const;
-
-      cols.forEach((colName) => {
         subUnsubs.push(
-          onSnapshot(
-            collection(db!, 'spaces', spaceId, colName),
+          fs.onSnapshot(
+            fs.query(fs.collection(fdb, 'spaces', spaceId, 'messages'), fs.orderBy('createdAt', 'asc')),
             (snap) => {
-              const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() })) as Array<{
-                id: string;
-                createdAt?: number;
-              }>;
-              if (colName === 'dailyQuestions') {
-                rows.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0) || b.id.localeCompare(a.id));
-              } else if (colName !== 'dateMatch') {
-                rows.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-              }
-              onPatch({ [colName]: rows } as Partial<LoveSpaceData>);
+              const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as ChatMessage);
+              onPatch({ messages: rows });
             },
             () => undefined
           )
         );
-      });
 
-      subUnsubs.push(
-        onSnapshot(
-          doc(db, 'spaces', spaceId, 'presence', 'state'),
-          (snap) => {
-            if (snap.exists()) onPatch({ presence: snap.data() as LoveSpaceData['presence'] });
-          },
-          () => undefined
-        )
+        const cols = [
+          'dailyQuestions',
+          'envelopes',
+          'watchList',
+          'coupons',
+          'dateMatch',
+          'mixtape',
+          'memories',
+          'gratitudeJar',
+          'softLandings',
+          'issues',
+          'passportStamps',
+          'rhythmEvents'
+        ] as const;
+
+        cols.forEach((colName) => {
+          subUnsubs.push(
+            fs.onSnapshot(
+              fs.collection(fdb, 'spaces', spaceId, colName),
+              (snap) => {
+                const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() })) as Array<{
+                  id: string;
+                  createdAt?: number;
+                }>;
+                if (colName === 'dailyQuestions') {
+                  rows.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0) || b.id.localeCompare(a.id));
+                } else if (colName !== 'dateMatch') {
+                  rows.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+                }
+                onPatch({ [colName]: rows } as Partial<LoveSpaceData>);
+              },
+              () => undefined
+            )
+          );
+        });
+
+        subUnsubs.push(
+          fs.onSnapshot(
+            fs.doc(fdb, 'spaces', spaceId, 'presence', 'state'),
+            (snap) => {
+              if (snap.exists()) onPatch({ presence: snap.data() as LoveSpaceData['presence'] });
+            },
+            () => undefined
+          )
+        );
+      };
+
+      spaceUnsub = fs.onSnapshot(
+        fs.doc(fdb, 'spaces', spaceId),
+        (snap) => {
+          if (snap.exists()) {
+            onPatch({ config: snap.data() as LoveSpaceData['config'] });
+            attachSubs();
+          }
+        },
+        () => undefined
       );
-    };
-
-    const spaceUnsub = onSnapshot(
-      doc(db, 'spaces', spaceId),
-      (snap) => {
-        if (snap.exists()) {
-          onPatch({ config: snap.data() as LoveSpaceData['config'] });
-          attachSubs();
-        }
-      },
-      () => undefined
-    );
+    });
 
     return () => {
-      spaceUnsub();
+      cancelled = true;
+      spaceUnsub?.();
       subUnsubs.forEach((u) => u());
       subUnsubs = [];
     };
@@ -997,9 +1063,10 @@ export function subscribeSpaceData(
 }
 
 export async function cancelConnectionRequest(reqId: string): Promise<void> {
-  if (isFirebaseReady() && db) {
+  if (isFirebaseReady()) {
     try {
-      await deleteDoc(doc(db, 'connectionRequests', reqId));
+      const ctx = await ensureFirestore();
+      if (ctx) await ctx.fs.deleteDoc(ctx.fs.doc(ctx.db, 'connectionRequests', reqId));
     } catch {
       // ignore
     }
@@ -1010,20 +1077,24 @@ export async function cancelConnectionRequest(reqId: string): Promise<void> {
 }
 
 export async function deleteCloudDoc(spaceId: string, subcollection: string, docId: string): Promise<void> {
-  if (!isFirebaseReady() || !db) return;
+  if (!isFirebaseReady()) return;
   try {
-    await deleteDoc(doc(db, 'spaces', spaceId, subcollection, docId));
+    const ctx = await ensureFirestore();
+    if (ctx) await ctx.fs.deleteDoc(ctx.fs.doc(ctx.db, 'spaces', spaceId, subcollection, docId));
   } catch {
     // ignore
   }
 }
 
 export async function unpairUserSpace(myUid: string, partnerUid?: string | null): Promise<void> {
-  if (isFirebaseReady() && db) {
+  if (isFirebaseReady()) {
     try {
-      await updateDoc(doc(db, 'users', myUid), { spaceId: null, partnerUid: null });
-      if (partnerUid) {
-        await updateDoc(doc(db, 'users', partnerUid), { spaceId: null, partnerUid: null });
+      const ctx = await ensureFirestore();
+      if (ctx) {
+        await ctx.fs.updateDoc(ctx.fs.doc(ctx.db, 'users', myUid), { spaceId: null, partnerUid: null });
+        if (partnerUid) {
+          await ctx.fs.updateDoc(ctx.fs.doc(ctx.db, 'users', partnerUid), { spaceId: null, partnerUid: null });
+        }
       }
     } catch {
       // ignore
@@ -1055,9 +1126,12 @@ export async function updateUserProfileDetails(
     delete cleanPatch.displayName;
   }
 
-  if (isFirebaseReady() && db) {
+  if (isFirebaseReady()) {
+    const ctx = await ensureFirestore();
+    if (!ctx) return;
+    const { db: fdb, fs } = ctx;
     try {
-      await updateDoc(doc(db, 'users', uid), cleanPatch as Record<string, unknown>);
+      await fs.updateDoc(fs.doc(fdb, 'users', uid), cleanPatch as Record<string, unknown>);
     } catch {
       // ignore
     }
@@ -1068,7 +1142,7 @@ export async function updateUserProfileDetails(
       if (cleanPatch.photoUrl !== undefined) publicPatch.photoUrl = cleanPatch.photoUrl;
       if (Object.keys(publicPatch).length > 0) {
         try {
-          await updateDoc(doc(db, 'usernames', username), publicPatch);
+          await fs.updateDoc(fs.doc(fdb, 'usernames', username), publicPatch);
         } catch {
           // ignore
         }
@@ -1077,8 +1151,8 @@ export async function updateUserProfileDetails(
 
     if (spaceId) {
       try {
-        const spaceRef = doc(db, 'spaces', spaceId);
-        const snap = await getDoc(spaceRef);
+        const spaceRef = fs.doc(fdb, 'spaces', spaceId);
+        const snap = await fs.getDoc(spaceRef);
         if (snap.exists()) {
           const data = snap.data() as LoveSpaceData['config'];
           const existingCard = data.memberProfiles?.[uid] || {
@@ -1106,7 +1180,7 @@ export async function updateUserProfileDetails(
             ...cardFields
           });
           const nextProfiles = { ...(data.memberProfiles || {}), [uid]: nextCard };
-          await updateDoc(spaceRef, {
+          await fs.updateDoc(spaceRef, {
             memberProfiles: nextProfiles,
             updatedAt: Date.now()
           });
@@ -1172,23 +1246,26 @@ export async function savePrivateAiKey(
   spaceId: string | null,
   key: string
 ): Promise<void> {
-  if (!isFirebaseReady() || !db) return;
+  if (!isFirebaseReady()) return;
+  const ctx = await ensureFirestore();
+  if (!ctx) return;
+  const { db: fdb, fs } = ctx;
   const clean = key.trim();
   const payload = clean ? { geminiKey: clean, updatedAt: Date.now() } : null;
 
   try {
-    const userAiRef = doc(db, 'users', uid, 'private', 'ai');
-    if (payload) await setDoc(userAiRef, payload);
-    else await deleteDoc(userAiRef);
+    const userAiRef = fs.doc(fdb, 'users', uid, 'private', 'ai');
+    if (payload) await fs.setDoc(userAiRef, payload);
+    else await fs.deleteDoc(userAiRef);
   } catch {
     // ignore
   }
 
   if (spaceId) {
     try {
-      const spaceAiRef = doc(db, 'spaces', spaceId, 'private', 'ai');
-      if (payload) await setDoc(spaceAiRef, payload, { merge: true });
-      else await setDoc(spaceAiRef, { geminiKey: null, updatedAt: Date.now() }, { merge: true });
+      const spaceAiRef = fs.doc(fdb, 'spaces', spaceId, 'private', 'ai');
+      if (payload) await fs.setDoc(spaceAiRef, payload, { merge: true });
+      else await fs.setDoc(spaceAiRef, { geminiKey: null, updatedAt: Date.now() }, { merge: true });
     } catch {
       // ignore
     }
@@ -1206,9 +1283,11 @@ export async function loadAiMemoryNotes(spaceId: string | null): Promise<string[
   } catch {
     local = [];
   }
-  if (!isFirebaseReady() || !db) return local;
+  if (!isFirebaseReady()) return local;
   try {
-    const snap = await getDoc(doc(db, 'spaces', spaceId, 'private', 'ai'));
+    const ctx = await ensureFirestore();
+    if (!ctx) return local;
+    const snap = await ctx.fs.getDoc(ctx.fs.doc(ctx.db, 'spaces', spaceId, 'private', 'ai'));
     if (snap.exists() && Array.isArray(snap.data()?.memoryNotes)) {
       const remote = (snap.data()!.memoryNotes as unknown[])
         .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
@@ -1230,10 +1309,12 @@ export async function saveAiMemoryNotes(spaceId: string | null, notes: string[])
   } catch {
     // ignore
   }
-  if (!isFirebaseReady() || !db) return;
+  if (!isFirebaseReady()) return;
   try {
-    await setDoc(
-      doc(db, 'spaces', spaceId, 'private', 'ai'),
+    const ctx = await ensureFirestore();
+    if (!ctx) return;
+    await ctx.fs.setDoc(
+      ctx.fs.doc(ctx.db, 'spaces', spaceId, 'private', 'ai'),
       { memoryNotes: clean, updatedAt: Date.now() },
       { merge: true }
     );
@@ -1246,21 +1327,30 @@ export function subscribeLiveCanvas(
   spaceId: string,
   onStrokes: (strokes: CanvasStroke[]) => void
 ): () => void {
-  if (!isFirebaseReady() || !db) return () => undefined;
-  return onSnapshot(
-    doc(db, 'spaces', spaceId, 'live', 'canvas'),
-    (snap) => {
-      if (!snap.exists()) {
-        onStrokes([]);
-        return;
-      }
-      const data = snap.data();
-      if (Array.isArray(data?.strokes)) {
-        onStrokes(data.strokes as CanvasStroke[]);
-      }
-    },
-    () => undefined
-  );
+  if (!isFirebaseReady()) return () => undefined;
+  let cancelled = false;
+  let unsub: (() => void) | null = null;
+  void ensureFirestore().then((ctx) => {
+    if (cancelled || !ctx) return;
+    unsub = ctx.fs.onSnapshot(
+      ctx.fs.doc(ctx.db, 'spaces', spaceId, 'live', 'canvas'),
+      (snap) => {
+        if (!snap.exists()) {
+          onStrokes([]);
+          return;
+        }
+        const data = snap.data();
+        if (Array.isArray(data?.strokes)) {
+          onStrokes(data.strokes as CanvasStroke[]);
+        }
+      },
+      () => undefined
+    );
+  });
+  return () => {
+    cancelled = true;
+    unsub?.();
+  };
 }
 
 export async function saveLiveCanvas(
@@ -1268,9 +1358,11 @@ export async function saveLiveCanvas(
   uid: string,
   strokes: CanvasStroke[]
 ): Promise<void> {
-  if (!isFirebaseReady() || !db) return;
+  if (!isFirebaseReady()) return;
   try {
-    await setDoc(doc(db, 'spaces', spaceId, 'live', 'canvas'), {
+    const ctx = await ensureFirestore();
+    if (!ctx) return;
+    await ctx.fs.setDoc(ctx.fs.doc(ctx.db, 'spaces', spaceId, 'live', 'canvas'), {
       strokes: strokes.slice(-120),
       updatedBy: uid,
       updatedAt: Date.now()
@@ -1280,7 +1372,7 @@ export async function saveLiveCanvas(
   }
 }
 
-export type LiveDocId = 'dualMoment' | 'lounge' | 'quiz';
+export type LiveDocId = 'dualMoment' | 'lounge' | 'quiz' | 'call' | 'watchParty' | 'nightstand';
 
 const LOCAL_LIVE_PREFIX = 'halo_live_doc_';
 
@@ -1296,24 +1388,33 @@ export function subscribeLiveDoc<T>(
   } catch {
     // ignore
   }
-  if (!isFirebaseReady() || !db) return () => undefined;
-  return onSnapshot(
-    doc(db, 'spaces', spaceId, 'live', docId),
-    (snap) => {
-      if (!snap.exists()) {
-        onUpdate(null);
-        return;
-      }
-      const data = snap.data() as T;
-      try {
-        localStorage.setItem(lsKey, JSON.stringify(data));
-      } catch {
-        // ignore quota errors
-      }
-      onUpdate(data);
-    },
-    () => undefined
-  );
+  if (!isFirebaseReady()) return () => undefined;
+  let cancelled = false;
+  let unsub: (() => void) | null = null;
+  void ensureFirestore().then((ctx) => {
+    if (cancelled || !ctx) return;
+    unsub = ctx.fs.onSnapshot(
+      ctx.fs.doc(ctx.db, 'spaces', spaceId, 'live', docId),
+      (snap) => {
+        if (!snap.exists()) {
+          onUpdate(null);
+          return;
+        }
+        const data = snap.data() as T;
+        try {
+          localStorage.setItem(lsKey, JSON.stringify(data));
+        } catch {
+          // ignore quota errors
+        }
+        onUpdate(data);
+      },
+      () => undefined
+    );
+  });
+  return () => {
+    cancelled = true;
+    unsub?.();
+  };
 }
 
 export async function saveLiveDoc<T extends Record<string, unknown>>(
@@ -1328,9 +1429,11 @@ export async function saveLiveDoc<T extends Record<string, unknown>>(
   } catch {
     // ignore
   }
-  if (!isFirebaseReady() || !db) return;
+  if (!isFirebaseReady()) return;
   try {
-    await setDoc(doc(db, 'spaces', spaceId, 'live', docId), clean);
+    const ctx = await ensureFirestore();
+    if (!ctx) return;
+    await ctx.fs.setDoc(ctx.fs.doc(ctx.db, 'spaces', spaceId, 'live', docId), clean);
   } catch {
     // ignore
   }
@@ -1340,9 +1443,12 @@ export async function loadPrivateAiKey(
   uid: string,
   spaceId: string | null
 ): Promise<string | null> {
-  if (!isFirebaseReady() || !db) return null;
+  if (!isFirebaseReady()) return null;
+  const ctx = await ensureFirestore();
+  if (!ctx) return null;
+  const { db: fdb, fs } = ctx;
   try {
-    const userSnap = await getDoc(doc(db, 'users', uid, 'private', 'ai'));
+    const userSnap = await fs.getDoc(fs.doc(fdb, 'users', uid, 'private', 'ai'));
     if (userSnap.exists()) {
       const k = (userSnap.data()?.geminiKey as string | undefined)?.trim();
       if (k) return k;
@@ -1352,7 +1458,7 @@ export async function loadPrivateAiKey(
   }
   if (spaceId) {
     try {
-      const spaceSnap = await getDoc(doc(db, 'spaces', spaceId, 'private', 'ai'));
+      const spaceSnap = await fs.getDoc(fs.doc(fdb, 'spaces', spaceId, 'private', 'ai'));
       if (spaceSnap.exists()) {
         const k = (spaceSnap.data()?.geminiKey as string | undefined)?.trim();
         if (k) return k;

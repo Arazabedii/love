@@ -84,7 +84,7 @@ export const AuthView: React.FC = () => {
           <div className="relative w-full max-w-sm sm:max-w-md">
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-6 rounded-full bg-[radial-gradient(circle,rgb(var(--c-rose)/0.22),rgb(var(--c-violet)/0.14)_48%,transparent_72%)]"
+              className="pointer-events-none absolute -inset-6 rounded-full bg-[radial-gradient(closest-side,rgb(var(--c-rose)/0.22),rgb(var(--c-violet)/0.1)_55%,transparent_100%)] blur-2xl"
             />
             <SpatialScene3D
               mood="inLove"

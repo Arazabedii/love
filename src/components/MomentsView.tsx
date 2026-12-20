@@ -4,17 +4,21 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
   BookOpen,
+  Check,
   ChevronLeft,
   ChevronRight,
   Image as ImageIcon,
   LocateFixed,
   MapPin,
+  Pencil,
+  Plane,
   Play,
   Plus,
   Printer,
   Search,
   Send,
   Sparkles,
+  Trash2,
   X
 } from 'lucide-react';
 import { useLove } from '../context/LoveContext';
@@ -25,8 +29,11 @@ import { formatDateKey, formatGregorianDate } from '../utils/dates';
 import type { Memory } from '../types';
 import { FlipPhotoCard3D, SPATIAL_EASE } from './GlassUI';
 import { MotionSticker } from './MotionStickers';
+import { PhysicsJarCanvas } from './PhysicsJarCanvas';
+import { groupByGregorianDate, partitionByRecent7Days, RecentArchiveBar } from './RecentArchiveBar';
+import { TravelPassportPanel } from './TravelPassportPanel';
 
-type SubTab = 'gallery' | 'atlas' | 'magazine' | 'jar';
+type SubTab = 'gallery' | 'atlas' | 'magazine' | 'jar' | 'passport';
 
 const WorldAtlas: React.FC<{
   memories: Memory[];
@@ -446,8 +453,12 @@ export const MomentsView: React.FC = () => {
     setActiveModal,
     openComposer,
     addMemory,
+    editMemory,
+    deleteMemory,
     addMonthlyIssue,
     addGratitudeNote,
+    editGratitudeNote,
+    deleteGratitudeNote,
     saveItemTranslations,
     showToast
   } = useLove();
@@ -465,6 +476,13 @@ export const MomentsView: React.FC = () => {
 
   // Jar
   const [jarDraft, setJarDraft] = useState('');
+  const [galleryMode, setGalleryMode] = useState<'recent' | 'archive'>('recent');
+  const [jarMode, setJarMode] = useState<'recent' | 'archive'>('recent');
+  const [editingMemId, setEditingMemId] = useState<string | null>(null);
+  const [editMemTitle, setEditMemTitle] = useState('');
+  const [editMemStory, setEditMemStory] = useState('');
+  const [editingJarId, setEditingJarId] = useState<string | null>(null);
+  const [editJarText, setEditJarText] = useState('');
   const [drawnNote, setDrawnNote] = useState<string | null>(null);
   const [jarAiBusy, setJarAiBusy] = useState(false);
   const [atlasAiBusy, setAtlasAiBusy] = useState(false);
@@ -587,6 +605,7 @@ export const MomentsView: React.FC = () => {
   const tabs: { id: SubTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'gallery', label: t.moments.gallery, icon: ImageIcon },
     { id: 'atlas', label: t.moments.atlas, icon: MapPin },
+    { id: 'passport', label: lang === 'fa' ? 'پاسپورت' : 'Passport', icon: Plane },
     { id: 'magazine', label: t.moments.magazine, icon: BookOpen },
     { id: 'jar', label: t.moments.jar, icon: Sparkles }
   ];
@@ -630,80 +649,175 @@ export const MomentsView: React.FC = () => {
       </div>
 
       <AnimatePresence mode="wait">
-        {tab === 'gallery' && (
-          <motion.section
-            key="gallery"
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.3, ease: SPATIAL_EASE }}
-          >
-            {space.memories.length === 0 ? (
-              <div className="glass-panel flex flex-col items-center gap-3 rounded-3xl p-10 text-center">
-                <MotionSticker name="camera" size={68} />
-                <p className="text-sm text-muted">{t.moments.addMemory}</p>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    data-testid="play-memory-reel-btn"
-                    onClick={() => setActiveModal('memoryReel')}
-                    className="glass-panel inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-ink hover:border-rosefx/45"
-                  >
-                    <Play className="h-3.5 w-3.5 text-rosefx" />
-                    <span>{t.halo.reelPlayBtn}</span>
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                  {space.memories.map((m) => (
-                    <motion.div
-                      key={m.id}
-                      layoutId={`memory-card-${m.id}`}
-                      className="cv-auto cursor-zoom-in"
-                      onDoubleClick={() => setZoomMemory(m)}
+        {tab === 'gallery' && (() => {
+          const { recent, archived } = partitionByRecent7Days(space.memories, (m) => m.createdAt);
+          const archivedGroups = groupByGregorianDate(archived, (m) => m.createdAt, lang);
+          const renderMem = (m: Memory) => (
+            <motion.div
+              key={m.id}
+              layoutId={`memory-card-${m.id}`}
+              className="cv-auto group relative cursor-zoom-in"
+              onDoubleClick={() => setZoomMemory(m)}
+            >
+              {editingMemId === m.id ? (
+                <div className="glass-strong space-y-2 rounded-3xl p-4" onClick={(e) => e.stopPropagation()}>
+                  <input
+                    value={editMemTitle}
+                    onChange={(e) => setEditMemTitle(e.target.value)}
+                    className="glass-input w-full rounded-xl px-3 py-2 text-xs"
+                  />
+                  <textarea
+                    rows={3}
+                    value={editMemStory}
+                    onChange={(e) => setEditMemStory(e.target.value)}
+                    className="glass-input w-full rounded-xl px-3 py-2 text-xs"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <button type="button" onClick={() => setEditingMemId(null)} className="surface-chip rounded-full px-3 py-1 text-xs text-muted">
+                      <X className="inline h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!editMemTitle.trim()) return;
+                        editMemory(m.id, { title: editMemTitle.trim(), story: editMemStory.trim() });
+                        setEditingMemId(null);
+                      }}
+                      className="btn-aurora rounded-full px-3 py-1 text-xs font-semibold"
                     >
-                      <FlipPhotoCard3D
-                        imageUrl={m.imageUrl}
-                        title={(showTrans[m.id] && m.translations?.[lang]?.title) || m.title}
-                        dateText={formatGregorianDate(m.dateIso, lang, 'medium')}
-                        place={m.place}
-                        story={(showTrans[m.id] && m.translations?.[lang]?.story) || m.story}
-                        authorName={m.authorUid === user.uid ? user.displayName : partner?.displayName || 'Partner'}
-                        flipBackLabel={t.moments.flipBack}
-                        flipFrontLabel={t.moments.flipFront}
-                        onTranslate={() => void handleTranslateMem(m)}
-                        translateLabel={showTrans[m.id] ? t.chat.showOriginal : t.chat.translate}
-                      />
-                    </motion.div>
-                  ))}
+                      <Check className="inline h-3 w-3" />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            )}
-            <AnimatePresence>
-              {zoomMemory && (
-                <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  onClick={() => setZoomMemory(null)}
-                  className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
-                >
-                  <motion.div
-                    layoutId={`memory-card-${zoomMemory.id}`}
-                    onClick={(e) => e.stopPropagation()}
-                    className="glass-strong max-w-md overflow-hidden rounded-[28px] p-3 text-center"
-                  >
-                    {zoomMemory.imageUrl && (
-                      <img src={zoomMemory.imageUrl} alt={zoomMemory.title} className="max-h-[64dvh] w-full rounded-2xl object-cover" />
-                    )}
-                    <h3 className="mt-3 font-display text-xl font-semibold text-ink">{zoomMemory.title}</h3>
-                    <p className="mt-1 text-xs text-muted">{zoomMemory.story}</p>
-                  </motion.div>
-                </motion.div>
+              ) : (
+                <>
+                  <FlipPhotoCard3D
+                    imageUrl={m.imageUrl}
+                    title={(showTrans[m.id] && m.translations?.[lang]?.title) || m.title}
+                    dateText={formatGregorianDate(m.dateIso, lang, 'medium')}
+                    place={m.place}
+                    story={(showTrans[m.id] && m.translations?.[lang]?.story) || m.story}
+                    authorName={m.authorUid === user.uid ? user.displayName : partner?.displayName || 'Partner'}
+                    flipBackLabel={t.moments.flipBack}
+                    flipFrontLabel={t.moments.flipFront}
+                    onTranslate={() => void handleTranslateMem(m)}
+                    translateLabel={showTrans[m.id] ? t.chat.showOriginal : t.chat.translate}
+                  />
+                  {m.authorUid === user.uid && (
+                    <div className="absolute end-3 top-3 z-20 flex gap-1 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
+                      <button
+                        type="button"
+                        aria-label="Edit"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditingMemId(m.id);
+                          setEditMemTitle(m.title);
+                          setEditMemStory(m.story);
+                        }}
+                        className="glass-strong flex h-7 w-7 items-center justify-center rounded-full text-ink hover:text-rosefx"
+                      >
+                        <Pencil className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Delete"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          deleteMemory(m.id);
+                        }}
+                        className="glass-strong flex h-7 w-7 items-center justify-center rounded-full text-ink hover:text-rosefx"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
-            </AnimatePresence>
+            </motion.div>
+          );
+
+          return (
+            <motion.section
+              key="gallery"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.3, ease: SPATIAL_EASE }}
+            >
+              {space.memories.length === 0 ? (
+                <div className="glass-panel flex flex-col items-center gap-3 rounded-3xl p-10 text-center">
+                  <MotionSticker name="camera" size={68} />
+                  <p className="text-sm text-muted">{t.moments.addMemory}</p>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <RecentArchiveBar
+                      mode={galleryMode}
+                      onChange={setGalleryMode}
+                      recentCount={recent.length}
+                      archivedCount={archived.length}
+                      lang={lang}
+                      layoutId="gallery-archive-pill"
+                    />
+                    <button
+                      type="button"
+                      data-testid="play-memory-reel-btn"
+                      onClick={() => setActiveModal('memoryReel')}
+                      className="glass-panel ms-auto inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-ink hover:border-rosefx/45"
+                    >
+                      <Play className="h-3.5 w-3.5 text-rosefx" />
+                      <span>{t.halo.reelPlayBtn}</span>
+                    </button>
+                  </div>
+                  {galleryMode === 'recent' ? (
+                    <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                      {recent.map(renderMem)}
+                    </div>
+                  ) : (
+                    <div className="space-y-6">
+                      {archivedGroups.map((g) => (
+                        <div key={g.dateKey}>
+                          <p className="mb-2 text-xs font-semibold text-muted">{g.label}</p>
+                          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                            {g.items.map(renderMem)}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+              <AnimatePresence>
+                {zoomMemory && (
+                  <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    onClick={() => setZoomMemory(null)}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
+                  >
+                    <motion.div
+                      layoutId={`memory-card-${zoomMemory.id}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="glass-strong max-w-md overflow-hidden rounded-[28px] p-3 text-center"
+                    >
+                      {zoomMemory.imageUrl && (
+                        <img src={zoomMemory.imageUrl} alt={zoomMemory.title} className="max-h-[64dvh] w-full rounded-2xl object-cover" />
+                      )}
+                      <h3 className="mt-3 font-display text-xl font-semibold text-ink">{zoomMemory.title}</h3>
+                      <p className="mt-1 text-xs text-muted">{zoomMemory.story}</p>
+                    </motion.div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </motion.section>
+          );
+        })()}
+
+        {tab === 'passport' && (
+          <motion.section key="passport" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+            <TravelPassportPanel />
           </motion.section>
         )}
 
@@ -852,77 +966,153 @@ export const MomentsView: React.FC = () => {
           </motion.section>
         )}
 
-        {tab === 'jar' && (
-          <motion.section
-            key="jar"
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            className="mx-auto max-w-md glass-strong rounded-[32px] p-7 text-center"
-          >
-            <div className="mx-auto flex h-28 w-28 items-center justify-center rounded-full bg-gradient-to-br from-rosefx/25 via-violetfx/25 to-sky-400/20 shadow-glow ring-1 ring-white/25">
-              <MotionSticker name="aiSpark" size={72} />
-            </div>
-            <p className="mt-4 text-xs text-muted">
-              {space.gratitudeJar.length === 1
-                ? t.moments.jarCountOne
-                : fmt(t.moments.jarCount, { count: space.gratitudeJar.length })}
-            </p>
-
-            {drawnNote && (
-              <motion.div
-                initial={{ opacity: 0, scale: 0.94 }}
-                animate={{ opacity: 1, scale: 1 }}
-                className="my-4 rounded-2xl border border-rosefx/30 bg-rosefx/10 p-4 text-sm text-ink"
-              >
-                “{drawnNote}”
-              </motion.div>
-            )}
-
-            <button
-              type="button"
-              onClick={handleDrawJar}
-              disabled={space.gratitudeJar.length === 0}
-              className="btn-aurora mt-4 rounded-full px-6 py-2.5 text-xs font-semibold"
+        {tab === 'jar' && (() => {
+          const { recent, archived } = partitionByRecent7Days(space.gratitudeJar, (n) => n.createdAt);
+          const shown = jarMode === 'recent' ? recent : archived;
+          return (
+            <motion.section
+              key="jar"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              className="mx-auto max-w-2xl space-y-4"
             >
-              {t.moments.drawNote}
-            </button>
+              <PhysicsJarCanvas notes={space.gratitudeJar} />
 
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!jarDraft.trim()) return;
-                addGratitudeNote(jarDraft.trim());
-                setJarDraft('');
-              }}
-              className="mt-6 space-y-2.5 border-t theme-divider pt-5"
-            >
-              <textarea
-                rows={2}
-                value={jarDraft}
-                onChange={(e) => setJarDraft(e.target.value)}
-                placeholder={t.moments.jarPlaceholder}
-                className="glass-input w-full resize-none rounded-2xl p-3 text-sm"
-              />
-              <button
-                type="button"
-                onClick={() => void handleAiJar()}
-                disabled={jarAiBusy}
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl border border-rosefx/35 bg-rosefx/15 py-2 text-xs font-semibold text-rosefx disabled:opacity-40"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                {jarAiBusy ? '…' : t.moments.inspireAi}
-              </button>
-              <button
-                type="submit"
-                disabled={!jarDraft.trim()}
-                className="surface-chip w-full rounded-2xl py-2.5 text-xs font-semibold text-ink disabled:opacity-40"
-              >
-                {t.moments.addJarNote}
-              </button>
-            </form>
-          </motion.section>
-        )}
+              <div className="glass-strong rounded-[32px] p-6 text-center">
+                <p className="text-xs text-muted">
+                  {space.gratitudeJar.length === 1
+                    ? t.moments.jarCountOne
+                    : fmt(t.moments.jarCount, { count: space.gratitudeJar.length })}
+                </p>
+
+                {drawnNote && (
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.94 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    className="my-4 rounded-2xl border border-rosefx/30 bg-rosefx/10 p-4 text-sm text-ink"
+                  >
+                    “{drawnNote}”
+                  </motion.div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleDrawJar}
+                  disabled={space.gratitudeJar.length === 0}
+                  className="btn-aurora mt-3 rounded-full px-6 py-2.5 text-xs font-semibold"
+                >
+                  {t.moments.drawNote}
+                </button>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!jarDraft.trim()) return;
+                    addGratitudeNote(jarDraft.trim());
+                    setJarDraft('');
+                  }}
+                  className="mt-5 space-y-2.5 border-t theme-divider pt-5"
+                >
+                  <textarea
+                    rows={2}
+                    value={jarDraft}
+                    onChange={(e) => setJarDraft(e.target.value)}
+                    placeholder={t.moments.jarPlaceholder}
+                    className="glass-input w-full resize-none rounded-2xl p-3 text-sm"
+                  />
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <button
+                      type="button"
+                      onClick={() => void handleAiJar()}
+                      disabled={jarAiBusy}
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl border border-rosefx/35 bg-rosefx/15 py-2.5 text-xs font-semibold text-rosefx disabled:opacity-40"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      {jarAiBusy ? '…' : t.moments.inspireAi}
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={!jarDraft.trim()}
+                      className="surface-chip flex-1 rounded-2xl py-2.5 text-xs font-semibold text-ink disabled:opacity-40"
+                    >
+                      {t.moments.addJarNote}
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              {space.gratitudeJar.length > 0 && (
+                <div className="glass-panel rounded-3xl p-4">
+                  <RecentArchiveBar
+                    mode={jarMode}
+                    onChange={setJarMode}
+                    recentCount={recent.length}
+                    archivedCount={archived.length}
+                    lang={lang}
+                    layoutId="jar-archive-pill"
+                  />
+                  <div className="space-y-2">
+                    {shown.map((n) => (
+                      <div key={n.id} className="surface-inset flex items-start justify-between gap-2 rounded-2xl p-3 text-xs">
+                        {editingJarId === n.id ? (
+                          <div className="flex w-full gap-2">
+                            <input
+                              value={editJarText}
+                              onChange={(e) => setEditJarText(e.target.value)}
+                              className="glass-input flex-1 rounded-xl px-2.5 py-1.5 text-xs"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!editJarText.trim()) return;
+                                editGratitudeNote(n.id, editJarText);
+                                setEditingJarId(null);
+                              }}
+                              className="btn-aurora rounded-xl px-3 py-1.5 text-xs font-semibold"
+                            >
+                              <Check className="h-3 w-3" />
+                            </button>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="min-w-0">
+                              <p className="text-ink">{n.text}</p>
+                              <p className="mt-0.5 text-[10px] text-muted">{formatGregorianDate(n.createdAt, lang, 'short')}</p>
+                            </div>
+                            {n.authorUid === user.uid && (
+                              <div className="flex shrink-0 gap-1">
+                                <button
+                                  type="button"
+                                  aria-label="Edit"
+                                  onClick={() => {
+                                    setEditingJarId(n.id);
+                                    setEditJarText(n.text);
+                                  }}
+                                  className="surface-chip flex h-7 w-7 items-center justify-center rounded-full text-muted hover:text-ink"
+                                >
+                                  <Pencil className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label="Delete"
+                                  onClick={() => deleteGratitudeNote(n.id)}
+                                  className="surface-chip flex h-7 w-7 items-center justify-center rounded-full text-muted hover:text-rosefx"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </motion.section>
+          );
+        })()}
       </AnimatePresence>
 
       {/* Map Pin Dialog */}

@@ -153,6 +153,8 @@ export function createInitialSpaceData(
     gratitudeJar: [],
     softLandings: [],
     issues: [],
+    passportStamps: [],
+    rhythmEvents: [],
     presence: {
       [memberA.uid]: {
         online: true,

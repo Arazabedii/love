@@ -1,9 +1,12 @@
-const CACHE_NAME = 'halo-v2.1';
+const CACHE_NAME = 'halo-v2.2';
 const STATIC_ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './icons/icon-192.png'
+  './icons/icon-192.png',
+  './stickers/inLove.png',
+  './stickers/letter.png',
+  './stickers/aiSpark.png'
 ];
 
 self.addEventListener('install', (event) => {
@@ -75,10 +78,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for immutable hashed bundles, photos & icons
+  // Cache-first for immutable hashed bundles, photos, 3D stickers & icons
   if (
     url.pathname.includes('/assets/') ||
     url.pathname.includes('/photos/') ||
+    url.pathname.includes('/stickers/') ||
     url.pathname.includes('/icons/')
   ) {
     event.respondWith(

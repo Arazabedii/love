@@ -36,7 +36,7 @@ rules_version = '2';
 //     - favoriteFlower: string | null (optional, <= 80 chars)
 //     - statusQuote: string | null (optional, <= 160 chars)
 //     - theme: 'aurora' | 'pearl' | 'sapphire' | 'emerald' | 'sunset' | 'sakura' | 'champagne' | 'cashmere' | 'espresso' | null (optional)
-//     - sceneModel: 'crystal' | 'heart' | 'galaxy' | 'planet' | 'lotus' | 'prism' | null (optional)
+//     - sceneModel: 'crystal' | 'heart' | 'galaxy' | 'planet' | 'lotus' | 'prism' | 'sanctuary' | null (optional)
 //     - createdAt: int (ms) | timestamp (required, immutable)
 //     - updatedAt: int (ms) | timestamp (optional)
 //
@@ -109,7 +109,7 @@ rules_version = '2';
 //
 // Subcollection: spaces/{spaceId}/live/{docId}
 //   - read / create / update / delete: Space members only and
-//     docId in ['canvas', 'dualMoment', 'lounge', 'quiz'].
+//     docId in ['canvas', 'dualMoment', 'lounge', 'quiz', 'call', 'watchParty', 'nightstand'].
 //   Docs:
 //     - canvas: strokes (list <= 120), updatedBy (auth.uid), updatedAt
 //     - dualMoment: id, prompt, requestedBy, requestedAt, expiresAt,
@@ -119,11 +119,17 @@ rules_version = '2';
 //     - quiz: id, mode, question, options?, secretWord?, correctIndex?,
 //             creatorUid, answers (map <= 2, member keys),
 //             scores (map <= 2, member keys), updatedAt
+//     - call: id, callerUid, mode, status, offer?, answer?,
+//             callerCandidates? (list <= 40), calleeCandidates? (list <= 40), updatedAt
+//     - watchParty: itemId?, title, url, playing, currentTimeSec,
+//                   updatedBy, lastReaction?, updatedAt
+//     - nightstand: members (map <= 2, member keys), updatedAt
 //
 // Subcollections under spaces/{spaceId}/{subcollection}/{docId}:
 //   messages, dailyQuestions, envelopes (incl. optional unlockMood, unlockPlace),
 //   watchList, coupons, dateMatch, mixtape, memories, gratitudeJar, softLandings,
-//   issues, presence (incl. optional timezone, temperatureC, weatherCode), live.
+//   issues, presence (incl. optional timezone, temperatureC, weatherCode), live,
+//   passportStamps, rhythmEvents.
 //   - read / update / delete: Strictly authenticated space members.
 //   - create: Authenticated space members (uses existsAfter/getAfter so initial
 //             pairing writeBatch can seed space + starter docs atomically).
@@ -300,7 +306,7 @@ service cloud.firestore {
         && isValidOptionalString(data, 'favoriteFlower', 80)
         && isValidOptionalString(data, 'statusQuote', 160)
         && (!('theme' in data) || data.theme == null || data.theme in ['aurora', 'pearl', 'sapphire', 'emerald', 'sunset', 'sakura', 'champagne', 'cashmere', 'espresso'])
-        && (!('sceneModel' in data) || data.sceneModel == null || data.sceneModel in ['crystal', 'heart', 'galaxy', 'planet', 'lotus', 'prism'])
+        && (!('sceneModel' in data) || data.sceneModel == null || data.sceneModel in ['crystal', 'heart', 'galaxy', 'planet', 'lotus', 'prism', 'sanctuary'])
         && isValidTimeValue(data.createdAt)
         && isValidOptionalTime(data, 'updatedAt');
     }
@@ -756,6 +762,87 @@ service cloud.firestore {
         && isValidTimeValue(data.updatedAt);
     }
 
+    function isValidCallDoc(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'callerUid', 'mode', 'status', 'offer', 'answer',
+          'callerCandidates', 'calleeCandidates', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['id', 'callerUid', 'mode', 'status', 'updatedAt'])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.callerUid is string && data.callerUid.size() <= 128
+        && data.mode in ['audio', 'video']
+        && data.status in ['ringing', 'active', 'ended']
+        && isValidOptionalString(data, 'offer', 20000)
+        && isValidOptionalString(data, 'answer', 20000)
+        && (!('callerCandidates' in data) || data.callerCandidates == null || (data.callerCandidates is list && data.callerCandidates.size() <= 40))
+        && (!('calleeCandidates' in data) || data.calleeCandidates == null || (data.calleeCandidates is list && data.calleeCandidates.size() <= 40))
+        && isValidTimeValue(data.updatedAt);
+    }
+
+    function isValidWatchPartyDoc(data) {
+      return hasOnlyAllowedFields(data, [
+          'itemId', 'title', 'url', 'playing', 'currentTimeSec',
+          'updatedBy', 'lastReaction', 'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'title', 'url', 'playing', 'currentTimeSec', 'updatedBy', 'updatedAt'
+        ])
+        && isValidOptionalString(data, 'itemId', 128)
+        && data.title is string && data.title.size() <= 240
+        && data.url is string && data.url.size() <= 2048
+        && data.playing is bool
+        && data.currentTimeSec is number && data.currentTimeSec >= 0 && data.currentTimeSec <= 86400
+        && data.updatedBy is string && data.updatedBy.size() <= 128
+        && (!('lastReaction' in data)
+            || data.lastReaction == null
+            || (data.lastReaction is map
+                && hasOnlyAllowedFields(data.lastReaction, ['emoji', 'byUid', 'at'])
+                && data.lastReaction.emoji is string && data.lastReaction.emoji.size() <= 16
+                && data.lastReaction.byUid is string && data.lastReaction.byUid.size() <= 128
+                && isValidTimeValue(data.lastReaction.at)))
+        && isValidTimeValue(data.updatedAt);
+    }
+
+    function isValidNightstandDoc(data, spaceId) {
+      return hasOnlyAllowedFields(data, ['members', 'updatedAt'])
+        && hasRequiredFields(data, ['members', 'updatedAt'])
+        && data.members is map
+        && data.members.size() <= 2
+        && data.members.keys().hasOnly(getSpaceMembersAfter(spaceId))
+        && isValidTimeValue(data.updatedAt);
+    }
+
+    function isValidPassportStamp(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'city', 'country', 'dateIso', 'status', 'note',
+          'authorUid', 'createdAt', 'updatedAt'
+        ])
+        && isValidOptionalString(data, 'id', 128)
+        && isValidOptionalString(data, 'city', 120)
+        && isValidOptionalString(data, 'country', 120)
+        && isValidOptionalString(data, 'dateIso', 20)
+        && (!('status' in data) || data.status in ['visited', 'dream'])
+        && isValidOptionalString(data, 'note', 1000)
+        && isValidOptionalString(data, 'authorUid', 128)
+        && isValidOptionalTime(data, 'createdAt')
+        && isValidOptionalTime(data, 'updatedAt');
+    }
+
+    function isValidRhythmEvent(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'title', 'dateIso', 'category', 'note',
+          'authorUid', 'createdAt', 'updatedAt'
+        ])
+        && isValidOptionalString(data, 'id', 128)
+        && isValidOptionalString(data, 'title', 200)
+        && isValidOptionalString(data, 'dateIso', 20)
+        && (!('category' in data) || data.category in ['reunion', 'trip', 'milestone', 'date', 'life'])
+        && isValidOptionalString(data, 'note', 1000)
+        && isValidOptionalString(data, 'authorUid', 128)
+        && isValidOptionalTime(data, 'createdAt')
+        && isValidOptionalTime(data, 'updatedAt');
+    }
+
     function isValidPresenceDoc(data, spaceId) {
       let members = getSpaceMembersAfter(spaceId);
       return data is map
@@ -989,14 +1076,35 @@ service cloud.firestore {
 
       match /live/{docId} {
         allow read: if isSpaceMember(spaceId)
-          && docId in ['canvas', 'dualMoment', 'lounge', 'quiz'];
+          && docId in ['canvas', 'dualMoment', 'lounge', 'quiz', 'call', 'watchParty', 'nightstand'];
         allow create, update: if isSpaceMember(spaceId)
           && ((docId == 'canvas' && isValidCanvasDoc(request.resource.data))
               || (docId == 'dualMoment' && isValidDualMomentDoc(request.resource.data, spaceId))
               || (docId == 'lounge' && isValidLoungeDoc(request.resource.data))
-              || (docId == 'quiz' && isValidQuizDoc(request.resource.data, spaceId)));
+              || (docId == 'quiz' && isValidQuizDoc(request.resource.data, spaceId))
+              || (docId == 'call' && isValidCallDoc(request.resource.data))
+              || (docId == 'watchParty' && isValidWatchPartyDoc(request.resource.data))
+              || (docId == 'nightstand' && isValidNightstandDoc(request.resource.data, spaceId)));
         allow delete: if isSpaceMember(spaceId)
-          && docId in ['canvas', 'dualMoment', 'lounge', 'quiz'];
+          && docId in ['canvas', 'dualMoment', 'lounge', 'quiz', 'call', 'watchParty', 'nightstand'];
+      }
+
+      match /passportStamps/{docId} {
+        allow read, delete: if isSpaceMember(spaceId);
+        allow create: if isSpaceMemberOrAfter(spaceId)
+          && isValidPassportStamp(request.resource.data);
+        allow update: if isSpaceMember(spaceId)
+          && isValidPassportStamp(request.resource.data)
+          && isCreatedAtImmutable();
+      }
+
+      match /rhythmEvents/{docId} {
+        allow read, delete: if isSpaceMember(spaceId);
+        allow create: if isSpaceMemberOrAfter(spaceId)
+          && isValidRhythmEvent(request.resource.data);
+        allow update: if isSpaceMember(spaceId)
+          && isValidRhythmEvent(request.resource.data)
+          && isCreatedAtImmutable();
       }
 
       match /private/{docId} {

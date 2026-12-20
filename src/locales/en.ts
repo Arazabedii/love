@@ -112,7 +112,7 @@ const en = {
     aiQuestion: 'AI Question',
     aiSparkTitle: 'AI Daily Spark',
     sparkToday: 'Spark Today',
-    aiLive: 'Gemini 3.5 Flash',
+    aiLive: 'Gemini Helium · Neon',
     aiOffline: 'Built-in helper'
   },
 

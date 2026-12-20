@@ -11,7 +11,7 @@ export type ThemeMode =
   | 'cashmere'
   | 'espresso';
 
-export type SceneModelKey = 'crystal' | 'heart' | 'galaxy' | 'planet' | 'lotus' | 'prism';
+export type SceneModelKey = 'crystal' | 'heart' | 'galaxy' | 'planet' | 'lotus' | 'prism' | 'sanctuary';
 
 export type NavTab = 'home' | 'chat' | 'letters' | 'moments' | 'together' | 'dashboard';
 
@@ -352,6 +352,66 @@ export interface WeatherSnapshot {
   fetchedAt: number;
 }
 
+export interface PassportStamp {
+  id: string;
+  city: string;
+  country: string;
+  dateIso?: string; // YYYY-MM-DD (Gregorian)
+  status: 'visited' | 'dream';
+  note?: string;
+  authorUid: string;
+  createdAt: number;
+  updatedAt?: number;
+}
+
+export type RhythmCategory = 'reunion' | 'trip' | 'milestone' | 'date' | 'life';
+
+export interface RhythmEvent {
+  id: string;
+  title: string;
+  dateIso: string; // YYYY-MM-DD (Gregorian)
+  category: RhythmCategory;
+  note?: string;
+  authorUid: string;
+  createdAt: number;
+  updatedAt?: number;
+}
+
+export interface CallSignalingState {
+  id: string;
+  callerUid: string;
+  mode: 'audio' | 'video';
+  status: 'ringing' | 'active' | 'ended';
+  offer?: string;
+  answer?: string;
+  callerCandidates?: string[];
+  calleeCandidates?: string[];
+  updatedAt: number;
+}
+
+export interface WatchPartyState {
+  itemId?: string;
+  title: string;
+  url: string;
+  playing: boolean;
+  currentTimeSec: number;
+  updatedBy: string;
+  lastReaction?: { emoji: string; byUid: string; at: number } | null;
+  updatedAt: number;
+}
+
+export interface NightstandMemberState {
+  sleeping: boolean;
+  morningNote?: string;
+  wakeAt?: string;
+  updatedAt: number;
+}
+
+export interface NightstandState {
+  members: Record<string, NightstandMemberState>;
+  updatedAt: number;
+}
+
 export interface LoveSpaceData {
   config: SpaceConfig;
   messages: ChatMessage[];
@@ -365,6 +425,8 @@ export interface LoveSpaceData {
   gratitudeJar: GratitudeNote[];
   softLandings: SoftLandingMessage[];
   issues: LoveIssue[];
+  passportStamps: PassportStamp[];
+  rhythmEvents: RhythmEvent[];
   presence: Record<string, MemberPresence>; // keyed by real uid
 }
 
@@ -389,6 +451,9 @@ export type ActiveModal =
   | 'aiCompanion'
   | 'composer'
   | 'settings'
-  | 'commandPalette';
+  | 'commandPalette'
+  | 'privateCall'
+  | 'watchParty'
+  | 'nightstand';
 
 export type ComposerKind = 'letter' | 'capsule' | 'memory' | 'coupon' | 'song';

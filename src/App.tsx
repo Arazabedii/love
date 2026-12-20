@@ -66,6 +66,15 @@ const LoveAICompanionModal = lazy(() =>
 const CommandPaletteModal = lazy(() =>
   import('./components/CommandPaletteModal').then((m) => ({ default: m.CommandPaletteModal }))
 );
+const PrivateCallModal = lazy(() =>
+  import('./components/PrivateCallModal').then((m) => ({ default: m.PrivateCallModal }))
+);
+const WatchPartyModal = lazy(() =>
+  import('./components/WatchPartyModal').then((m) => ({ default: m.WatchPartyModal }))
+);
+const NightstandModal = lazy(() =>
+  import('./components/NightstandModal').then((m) => ({ default: m.NightstandModal }))
+);
 
 export function prefetchTab(tab: NavTab): void {
   if (tab === 'home') void loadHomeView();
@@ -176,6 +185,9 @@ const LoveRouter: React.FC = () => {
           {activeModal === 'composer' && <RichComposerModal key="composer" />}
           {activeModal === 'aiCompanion' && <LoveAICompanionModal key="aiCompanion" />}
           {activeModal === 'commandPalette' && <CommandPaletteModal key="commandPalette" />}
+          {activeModal === 'privateCall' && <PrivateCallModal key="privateCall" />}
+          {activeModal === 'watchParty' && <WatchPartyModal key="watchParty" />}
+          {activeModal === 'nightstand' && <NightstandModal key="nightstand" />}
           {activeModal === 'settings' && <SettingsModal key="settings" />}
         </AnimatePresence>
       </Suspense>

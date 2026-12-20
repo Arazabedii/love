@@ -94,41 +94,19 @@ function maxOutputTokensForLevel(level: AiThinkingLevel): number {
   }
 }
 
-const HELIUM_CASCADE = [
-  'gemini-helium',
-  'gemini-4-hydrogen',
-  'gemini-3.8-flash',
-  'gemini-3.5-flash-lite'
-] as const;
+const HELIUM_CASCADE = ['gemini-helium', 'gemini-4-neon'] as const;
 
-const NEON_CASCADE = [
-  'gemini-4-neon',
-  'gemini-helium',
-  'gemini-4-hydrogen',
-  'gemini-3.8-flash',
-  'gemini-3.5-flash-lite'
-] as const;
+const NEON_CASCADE = ['gemini-4-neon', 'gemini-helium'] as const;
 
-const FAST_MODELS = [
-  'gemini-3.8-flash',
-  'gemini-helium',
-  'gemini-3.5-flash-lite',
-  'gemini-4-hydrogen'
-] as const;
-
-const DEEP_MODELS = [
-  'gemini-helium',
-  'gemini-4-hydrogen',
-  'gemini-4-neon',
-  'gemini-3.8-flash',
-  'gemini-3.5-flash-lite'
-] as const;
+function getPreferredModels(): readonly string[] {
+  return getSavedAiModel() === 'neon' ? NEON_CASCADE : HELIUM_CASCADE;
+}
 
 function buildThinkingConfig(
   model: string,
   level: AiThinkingLevel
 ): Record<string, unknown> {
-  if (/^gemini-(helium|4-|3\.8-)/.test(model)) {
+  if (/^gemini-(helium|4-)/.test(model)) {
     const safeLevel = clampThinkingForModel(model, level);
     return { thinkingConfig: { thinkingLevel: safeLevel.toUpperCase() } };
   }
@@ -196,7 +174,7 @@ export function isGeminiLiveConfigured(): boolean {
 export async function testLiveGemini(): Promise<{ ok: boolean; model?: string; error?: string }> {
   const key = getEffectiveClientKey();
   if (!key) return { ok: false, error: 'Missing API key' };
-  for (const model of orderModels(DEEP_MODELS, cachedDirectModel)) {
+  for (const model of orderModels(getPreferredModels(), cachedDirectModel)) {
     try {
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
@@ -254,7 +232,7 @@ async function generateJsonWithFirebaseAI<T>(
     const { getAI, getGenerativeModel, GoogleAIBackend } = await import('firebase/ai');
     const ai = getAI(fbApp, { backend: new GoogleAIBackend() });
     const media = parseInlineImage(inlineMediaDataUrl) || parseInlineAudio(inlineMediaDataUrl);
-    for (const modelName of orderModels(FAST_MODELS, cachedFirebaseModel)) {
+    for (const modelName of orderModels(getPreferredModels(), cachedFirebaseModel)) {
       try {
         const model = getGenerativeModel(ai, {
           model: modelName,
@@ -262,7 +240,7 @@ async function generateJsonWithFirebaseAI<T>(
             responseMimeType: 'application/json',
             temperature,
             maxOutputTokens: 2048,
-            ...buildThinkingConfig(modelName, 'minimal')
+            ...buildThinkingConfig(modelName, clampThinkingForModel(modelName, getSavedAiThinking()))
           }
         });
         const result = media
@@ -297,7 +275,7 @@ async function generateJsonWithDirectKey<T>(
   if (media) {
     parts.push({ inlineData: { mimeType: media.mimeType, data: media.data } });
   }
-  for (const model of orderModels(FAST_MODELS, cachedDirectModel)) {
+  for (const model of orderModels(getPreferredModels(), cachedDirectModel)) {
     try {
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
@@ -310,7 +288,7 @@ async function generateJsonWithDirectKey<T>(
               responseMimeType: 'application/json',
               temperature,
               maxOutputTokens: 2048,
-              ...buildThinkingConfig(model, 'minimal')
+              ...buildThinkingConfig(model, clampThinkingForModel(model, getSavedAiThinking()))
             }
           })
         }
@@ -1109,9 +1087,7 @@ export async function askLoveCompanionAdvanced(
     ? options.modelChoice === 'neon'
       ? NEON_CASCADE
       : HELIUM_CASCADE
-    : mode === 'deep'
-    ? orderModels(DEEP_MODELS, cachedDirectModel)
-    : orderModels(FAST_MODELS, cachedDirectModel);
+    : orderModels(getPreferredModels(), cachedDirectModel);
   const img = parseInlineImage(options.imageDataUrl);
   const audio = parseInlineAudio(options.audioDataUrl);
 
@@ -1250,7 +1226,7 @@ export async function askLoveCompanionAdvanced(
         ? options.modelChoice === 'neon'
           ? NEON_CASCADE
           : HELIUM_CASCADE
-        : orderModels(mode === 'deep' ? DEEP_MODELS : FAST_MODELS, cachedFirebaseModel);
+        : orderModels(getPreferredModels(), cachedFirebaseModel);
 
       for (const attempt of fbAttempts) {
         for (const modelName of fbModels) {
@@ -1544,6 +1520,101 @@ export async function compileMemoryReelNarration(
             `${stats.messages} messages & pulses keeping us near`,
             `${stats.memories} luminous memories kept forever`
           ],
+    source: 'offline'
+  };
+}
+
+/* -------------------- 23. AI Couple 3-Day Trip Itinerary (Passport) -------------------- */
+export async function generateTripItinerary(
+  city: string,
+  country: string,
+  coupleNames: string,
+  lang: Lang
+): Promise<{
+  headline: string;
+  days: Array<{ day: string; plan: string }>;
+  foodTip: string;
+  source: 'gemini' | 'offline';
+}> {
+  const aiRes = await callGeminiJson<{
+    headline: string;
+    days: Array<{ day: string; plan: string }>;
+    foodTip: string;
+  }>(
+    `${SYSTEM_RULE}\nRespond in "${lang}". Build a curated, romantic 3-day travel itinerary for ${coupleNames} visiting ${city}${country ? `, ${country}` : ''}. Keep each day plan concise (2 warm, specific sentences mentioning real neighborhoods, golden-hour spots, and slow rituals).\nReturn ONLY JSON: {"headline":"short title","days":[{"day":"Day 1","plan":"..."},{"day":"Day 2","plan":"..."},{"day":"Day 3","plan":"..."}],"foodTip":"1 memorable dining recommendation"}.`
+  );
+  if (aiRes?.headline && Array.isArray(aiRes.days) && aiRes.days.length > 0) {
+    return {
+      headline: aiRes.headline,
+      days: aiRes.days.slice(0, 3),
+      foodTip: aiRes.foodTip || '',
+      source: 'gemini'
+    };
+  }
+  return {
+    headline: lang === 'fa' ? `سفر سه‌روزه آرام به ${city}` : `3 Slow Days in ${city}`,
+    days:
+      lang === 'fa'
+        ? [
+            { day: 'روز ۱', plan: `شروع آرام در محله‌های قدیمی ${city}، دو قهوه محلی و تماشای غروب.` },
+            { day: 'روز ۲', plan: 'بازدید از یک گالری یا موزه دنج، ناهار بدون عجله و پیاده‌روی شبانه.' },
+            { day: 'روز ۳', plan: 'خرید یک یادگاری کوچک، عکاسی دونفره و خداحافظی با شهر کنار یک میز آرام.' }
+          ]
+        : [
+            { day: 'Day 1', plan: `Arrive gently, explore the historic heart of ${city}, and share coffee at golden hour.` },
+            { day: 'Day 2', plan: 'Visit a quiet museum or viewpoint, linger over lunch, and take an unhurried evening walk.' },
+            { day: 'Day 3', plan: 'Pick one small keepsake together, capture a final portrait, and toast the trip over dinner.' }
+          ],
+    foodTip:
+      lang === 'fa'
+        ? `یک رستوران محلی دنج با نور ملایم در ${city} انتخاب کنید.`
+        : `Reserve a candlelit local bistro tucked off the main square in ${city}.`,
+    source: 'offline'
+  };
+}
+
+/* -------------------- 24. AI Rhythm Event Surprise Ideas -------------------- */
+export async function suggestEventSurprise(
+  eventTitle: string,
+  category: string,
+  daysLeft: number,
+  partnerName: string,
+  lang: Lang
+): Promise<{
+  ideas: string[];
+  noteTemplate: string;
+  source: 'gemini' | 'offline';
+}> {
+  const aiRes = await callGeminiJson<{
+    ideas: string[];
+    noteTemplate: string;
+  }>(
+    `${SYSTEM_RULE}\nRespond in "${lang}". Upcoming couple event: "${eventTitle}" (category: ${category}, ${daysLeft} days away, Gregorian calendar). Suggest 3 thoughtful, personal surprise ideas for ${partnerName} and 1 short heartfelt message template.\nReturn ONLY JSON: {"ideas":["...","...","..."],"noteTemplate":"..."}.`
+  );
+  if (aiRes?.ideas?.length) {
+    return {
+      ideas: aiRes.ideas.slice(0, 3),
+      noteTemplate: aiRes.noteTemplate || '',
+      source: 'gemini'
+    };
+  }
+  return {
+    ideas:
+      lang === 'fa'
+        ? [
+            `نوشتن یک نامه کوتاه قفل‌شده تا دقیقاً در روز «${eventTitle}» باز شود.`,
+            'ساختن پلی‌لیست مشترک مخصوص همین مناسبت.',
+            `ثبت یک کوپن هدیه شخصی برای ${partnerName}.`
+          ]
+        : [
+            `Seal a short letter unlocked right on "${eventTitle}".`,
+            'Build a 5-song vinyl soundtrack just for this milestone.',
+            `Create a custom surprise coupon for ${partnerName}.`
+          ],
+    noteTemplate:
+      lang === 'fa'
+        ? `فقط ${daysLeft} روز تا «${eventTitle}» مونده ${partnerName} — بی‌صبرانه منتظرم.`
+        : `Only ${daysLeft} days until "${eventTitle}", ${partnerName} — counting down quietly.`,
     source: 'offline'
   };
 }

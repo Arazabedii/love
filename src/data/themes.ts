@@ -120,7 +120,8 @@ export const SCENE_MODELS: { id: SceneModelKey; labels: Record<Lang, string> }[]
   { id: 'galaxy', labels: { en: 'Galaxy', fa: 'کهکشان', it: 'Galassia', tr: 'Galaksi' } },
   { id: 'planet', labels: { en: 'Saturn', fa: 'زحل', it: 'Saturno', tr: 'Satürn' } },
   { id: 'lotus', labels: { en: 'Lotus', fa: 'لوتوس', it: 'Loto', tr: 'Lotus' } },
-  { id: 'prism', labels: { en: 'Infinity', fa: 'بی‌نهایت', it: 'Infinito', tr: 'Sonsuz' } }
+  { id: 'prism', labels: { en: 'Infinity', fa: 'بی‌نهایت', it: 'Infinito', tr: 'Sonsuz' } },
+  { id: 'sanctuary', labels: { en: 'Sanctuary', fa: 'باغ ما', it: 'Santuario', tr: 'Bahçemiz' } }
 ];
 
 export const VALID_SCENE_MODELS: SceneModelKey[] = SCENE_MODELS.map((m) => m.id);

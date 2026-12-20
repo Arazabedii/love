@@ -9,9 +9,13 @@ import {
   Gift,
   Headphones,
   Heart,
+  Pencil,
   Pin,
   Plus,
-  Sparkles
+  Sparkles,
+  Trash2,
+  Tv,
+  X
 } from 'lucide-react';
 import { useLove } from '../context/LoveContext';
 import { padEngine } from '../services/audio';
@@ -20,6 +24,7 @@ import { formatGregorianDate } from '../utils/dates';
 import type { Coupon, DateVote } from '../types';
 import { SPATIAL_EASE, SpinningVinyl3D, TiltGlassCard } from './GlassUI';
 import { MotionSticker } from './MotionStickers';
+import { partitionByRecent7Days, RecentArchiveBar } from './RecentArchiveBar';
 
 const SyncLoungePanel = lazy(() =>
   import('./SyncLoungePanel').then((m) => ({ default: m.SyncLoungePanel }))
@@ -169,15 +174,24 @@ export const TogetherView: React.FC = () => {
     togetherSubTab: tab,
     setTogetherSubTab: setTab,
     addWatchItem,
+    editWatchItem,
+    deleteWatchItem,
     toggleWatchPriority,
     toggleWatchWatched,
     addCoupon,
+    editCoupon,
+    deleteCoupon,
     scratchCoupon,
     claimCoupon,
     voteDateIdea,
+    editDateIdea,
+    deleteDateIdea,
     resetDateVotes,
     addDateIdea,
     addMixtapeTrack,
+    editMixtapeTrack,
+    deleteMixtapeTrack,
+    openWatchParty,
     openComposer,
     showToast
   } = useLove();
@@ -191,6 +205,12 @@ export const TogetherView: React.FC = () => {
   const [dTitle, setDTitle] = useState('');
   const [dSub, setDSub] = useState('');
   const [playingId, setPlayingId] = useState<string | null>(null);
+  const [couponMode, setCouponMode] = useState<'recent' | 'archive'>('recent');
+  const [watchMode, setWatchMode] = useState<'recent' | 'archive'>('recent');
+  const [vinylMode, setVinylMode] = useState<'recent' | 'archive'>('recent');
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editA, setEditA] = useState('');
+  const [editB, setEditB] = useState('');
 
   useEffect(() => () => padEngine.stop(), []);
 
@@ -321,106 +341,173 @@ export const TogetherView: React.FC = () => {
       </div>
 
       <AnimatePresence mode="wait">
-        {tab === 'coupons' && (
-          <motion.section key="coupons" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-4">
-            <div className="flex flex-wrap justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => void handleAiCoupon()}
-                disabled={aiBusy === 'coupon'}
-                className="glass-panel inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-rosefx disabled:opacity-40"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                {aiBusy === 'coupon' ? '…' : t.together.aiCoupon}
-              </button>
-              <button type="button" onClick={() => openComposer('coupon')} className="btn-aurora inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold">
-                <Plus className="h-3.5 w-3.5" />
-                {t.together.addCoupon}
-              </button>
-            </div>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {space.coupons.map((cp) => (
-                <HolographicCoupon
-                  key={cp.id}
-                  coupon={cp}
-                  onScratched={() => scratchCoupon(cp.id)}
-                  onClaim={() => claimCoupon(cp.id)}
-                />
-              ))}
-            </div>
-          </motion.section>
-        )}
-
-        {tab === 'watch' && (
-          <motion.section key="watch" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-4">
-            <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => void handleAiPick()} className="btn-aurora inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold">
-                <Sparkles className="h-3.5 w-3.5" />
-                {t.together.aiPick}
-              </button>
-              <button type="button" onClick={() => setShowAddWatch((s) => !s)} className="glass-panel inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs text-ink">
-                <Plus className="h-3.5 w-3.5" />
-                {t.together.addWatch}
-              </button>
-            </div>
-            {aiPick && (
-              <div className="rounded-2xl border border-rosefx/30 bg-rosefx/10 p-4 text-sm text-ink">{aiPick}</div>
-            )}
-            {showAddWatch && (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!wTitle.trim()) return;
-                  addWatchItem({ title: wTitle.trim(), url: wUrl.trim() || undefined, category: 'shortClip', durationLabel: '10m', note: '' });
-                  setWTitle('');
-                  setWUrl('');
-                  setShowAddWatch(false);
-                }}
-                className="glass-panel flex flex-wrap gap-2 rounded-2xl p-4"
-              >
-                <input value={wTitle} onChange={(e) => setWTitle(e.target.value)} placeholder={t.modals.fieldTitle} className="glass-input flex-1 rounded-xl px-3 py-2 text-sm" />
-                <input value={wUrl} onChange={(e) => setWUrl(e.target.value)} placeholder="URL (optional)" className="glass-input flex-1 rounded-xl px-3 py-2 text-sm" />
-                <button type="submit" className="btn-aurora rounded-xl px-5 py-2 text-xs font-semibold">{t.common.add}</button>
-              </form>
-            )}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {space.watchList.map((item) => (
-                <div key={item.id} className={`glass-panel rounded-2xl p-5 ${item.isPriority ? 'border-rosefx/50 shadow-glow' : ''}`}>
-                  <h3 className={`font-display text-lg font-semibold ${item.watched ? 'text-muted line-through' : 'text-ink'}`}>
-                    {item.title}
-                  </h3>
-                  <div className="mt-4 flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => toggleWatchPriority(item.id)}
-                      className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-semibold ${
-                        item.isPriority ? 'bg-rosefx text-white' : 'surface-chip text-muted'
-                      }`}
-                    >
-                      <Pin className="h-3 w-3" />
-                      {t.together.watchFirst}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => toggleWatchWatched(item.id)}
-                      className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-medium ${
-                        item.watched ? 'bg-mintfx/20 text-mintfx border border-mintfx/35' : 'surface-chip text-ink'
-                      }`}
-                    >
-                      <Check className="h-3 w-3" />
-                      {t.together.markWatched}
-                    </button>
-                    {item.url && (
-                      <a href={item.url} target="_blank" rel="noreferrer" className="ms-auto text-rosefx">
-                        <ExternalLink className="h-4 w-4" />
-                      </a>
+        {tab === 'coupons' && (() => {
+          const { recent, archived } = partitionByRecent7Days(space.coupons, (c) => c.createdAt);
+          const shown = couponMode === 'recent' ? recent : archived;
+          return (
+            <motion.section key="coupons" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <RecentArchiveBar mode={couponMode} onChange={setCouponMode} recentCount={recent.length} archivedCount={archived.length} lang={lang} layoutId="coupons-archive-pill" />
+                <div className="ms-auto flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleAiCoupon()}
+                    disabled={aiBusy === 'coupon'}
+                    className="glass-panel inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-rosefx disabled:opacity-40"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    {aiBusy === 'coupon' ? '…' : t.together.aiCoupon}
+                  </button>
+                  <button type="button" onClick={() => openComposer('coupon')} className="btn-aurora inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold">
+                    <Plus className="h-3.5 w-3.5" />
+                    {t.together.addCoupon}
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {shown.map((cp) => (
+                  <div key={cp.id} className="group relative">
+                    {editId === cp.id ? (
+                      <div className="glass-panel space-y-2 rounded-3xl p-4">
+                        <input value={editA} onChange={(e) => setEditA(e.target.value)} className="glass-input w-full rounded-xl px-3 py-2 text-xs" />
+                        <input value={editB} onChange={(e) => setEditB(e.target.value)} className="glass-input w-full rounded-xl px-3 py-2 text-xs" />
+                        <div className="flex justify-end gap-2">
+                          <button type="button" onClick={() => setEditId(null)} className="surface-chip rounded-full px-3 py-1 text-xs text-muted"><X className="inline h-3 w-3" /></button>
+                          <button type="button" onClick={() => { if (!editA.trim()) return; editCoupon(cp.id, { title: editA.trim(), subtitle: editB.trim() }); setEditId(null); }} className="btn-aurora rounded-full px-3 py-1 text-xs font-semibold"><Check className="inline h-3 w-3" /></button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <HolographicCoupon
+                          coupon={cp}
+                          onScratched={() => scratchCoupon(cp.id)}
+                          onClaim={() => claimCoupon(cp.id)}
+                        />
+                        {!cp.claimed && (
+                          <div className="absolute end-3 top-3 z-20 flex gap-1 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
+                            <button type="button" aria-label="Edit" onClick={() => { setEditId(cp.id); setEditA(cp.title); setEditB(cp.subtitle); }} className="glass-strong flex h-7 w-7 items-center justify-center rounded-full text-ink hover:text-rosefx"><Pencil className="h-3 w-3" /></button>
+                            <button type="button" aria-label="Delete" onClick={() => deleteCoupon(cp.id)} className="glass-strong flex h-7 w-7 items-center justify-center rounded-full text-ink hover:text-rosefx"><Trash2 className="h-3 w-3" /></button>
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
+                ))}
+              </div>
+            </motion.section>
+          );
+        })()}
+
+        {tab === 'watch' && (() => {
+          const { recent, archived } = partitionByRecent7Days(space.watchList, (w) => w.createdAt);
+          const shown = watchMode === 'recent' ? recent : archived;
+          return (
+            <motion.section key="watch" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={() => void handleAiPick()} className="btn-aurora inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    {t.together.aiPick}
+                  </button>
+                  <button type="button" data-testid="open-watch-party-btn" onClick={() => openWatchParty(null)} className="glass-panel inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-violetfx hover:border-violetfx/45">
+                    <Tv className="h-3.5 w-3.5" />
+                    {lang === 'fa' ? 'پخش هم‌زمان' : 'Watch Party'}
+                  </button>
+                  <button type="button" onClick={() => setShowAddWatch((s) => !s)} className="glass-panel inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs text-ink">
+                    <Plus className="h-3.5 w-3.5" />
+                    {t.together.addWatch}
+                  </button>
                 </div>
-              ))}
-            </div>
-          </motion.section>
-        )}
+                <RecentArchiveBar mode={watchMode} onChange={setWatchMode} recentCount={recent.length} archivedCount={archived.length} lang={lang} layoutId="watch-archive-pill" />
+              </div>
+              {aiPick && (
+                <div className="rounded-2xl border border-rosefx/30 bg-rosefx/10 p-4 text-sm text-ink">{aiPick}</div>
+              )}
+              {showAddWatch && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!wTitle.trim()) return;
+                    addWatchItem({ title: wTitle.trim(), url: wUrl.trim() || undefined, category: 'shortClip', durationLabel: '10m', note: '' });
+                    setWTitle('');
+                    setWUrl('');
+                    setShowAddWatch(false);
+                  }}
+                  className="glass-panel flex flex-wrap gap-2 rounded-2xl p-4"
+                >
+                  <input value={wTitle} onChange={(e) => setWTitle(e.target.value)} placeholder={t.modals.fieldTitle} className="glass-input flex-1 rounded-xl px-3 py-2 text-sm" />
+                  <input value={wUrl} onChange={(e) => setWUrl(e.target.value)} placeholder="URL (optional)" className="glass-input flex-1 rounded-xl px-3 py-2 text-sm" />
+                  <button type="submit" className="btn-aurora rounded-xl px-5 py-2 text-xs font-semibold">{t.common.add}</button>
+                </form>
+              )}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {shown.map((item) => (
+                  <div key={item.id} className={`glass-panel rounded-2xl p-5 ${item.isPriority ? 'border-rosefx/50 shadow-glow' : ''}`}>
+                    {editId === item.id ? (
+                      <div className="space-y-2">
+                        <input value={editA} onChange={(e) => setEditA(e.target.value)} className="glass-input w-full rounded-xl px-3 py-2 text-xs" />
+                        <input value={editB} onChange={(e) => setEditB(e.target.value)} placeholder="URL" className="glass-input w-full rounded-xl px-3 py-2 text-xs" />
+                        <div className="flex justify-end gap-2">
+                          <button type="button" onClick={() => setEditId(null)} className="surface-chip rounded-full px-3 py-1 text-xs text-muted"><X className="inline h-3 w-3" /></button>
+                          <button type="button" onClick={() => { if (!editA.trim()) return; editWatchItem(item.id, { title: editA.trim(), url: editB.trim() || undefined }); setEditId(null); }} className="btn-aurora rounded-full px-3 py-1 text-xs font-semibold"><Check className="inline h-3 w-3" /></button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className={`font-display text-lg font-semibold ${item.watched ? 'text-muted line-through' : 'text-ink'}`}>
+                            {item.title}
+                          </h3>
+                          <div className="flex shrink-0 gap-1">
+                            <button type="button" aria-label="Edit" onClick={() => { setEditId(item.id); setEditA(item.title); setEditB(item.url || ''); }} className="surface-chip flex h-7 w-7 items-center justify-center rounded-full text-muted hover:text-ink"><Pencil className="h-3 w-3" /></button>
+                            <button type="button" aria-label="Delete" onClick={() => deleteWatchItem(item.id)} className="surface-chip flex h-7 w-7 items-center justify-center rounded-full text-muted hover:text-rosefx"><Trash2 className="h-3 w-3" /></button>
+                          </div>
+                        </div>
+                        <div className="mt-4 flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => toggleWatchPriority(item.id)}
+                            className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-semibold ${
+                              item.isPriority ? 'bg-rosefx text-white' : 'surface-chip text-muted'
+                            }`}
+                          >
+                            <Pin className="h-3 w-3" />
+                            {t.together.watchFirst}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleWatchWatched(item.id)}
+                            className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-medium ${
+                              item.watched ? 'bg-mintfx/20 text-mintfx border border-mintfx/35' : 'surface-chip text-ink'
+                            }`}
+                          >
+                            <Check className="h-3 w-3" />
+                            {t.together.markWatched}
+                          </button>
+                          {item.url && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => openWatchParty({ itemId: item.id, title: item.title, url: item.url! })}
+                                className="inline-flex items-center gap-1 rounded-full bg-violetfx/15 px-2.5 py-1 text-[11px] font-semibold text-violetfx"
+                              >
+                                <Tv className="h-3 w-3" />
+                                {lang === 'fa' ? 'هم‌زمان' : 'Party'}
+                              </button>
+                              <a href={item.url} target="_blank" rel="noreferrer" className="ms-auto text-rosefx">
+                                <ExternalLink className="h-4 w-4" />
+                              </a>
+                            </>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </motion.section>
+          );
+        })()}
 
         {tab === 'dates' && (
           <motion.section key="dates" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -439,8 +526,47 @@ export const TogetherView: React.FC = () => {
                     <span className="rounded-full bg-rosefx/15 px-3 py-1 text-[11px] font-medium text-rosefx">
                       {activeCard.tag}
                     </span>
-                    <h3 className="mt-4 font-display text-2xl font-semibold text-ink">{activeCard.title}</h3>
-                    <p className="mt-2 text-xs text-muted">{activeCard.subtitle}</p>
+                    <div className="absolute end-4 top-4 flex gap-1">
+                      <button
+                        type="button"
+                        aria-label="Edit"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditId(activeCard.id);
+                          setEditA(activeCard.title);
+                          setEditB(activeCard.subtitle);
+                        }}
+                        className="surface-chip flex h-7 w-7 items-center justify-center rounded-full text-muted hover:text-ink"
+                      >
+                        <Pencil className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Delete"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          deleteDateIdea(activeCard.id);
+                        }}
+                        className="surface-chip flex h-7 w-7 items-center justify-center rounded-full text-muted hover:text-rosefx"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                    {editId === activeCard.id ? (
+                      <div className="mt-3 w-full space-y-2" onPointerDown={(e) => e.stopPropagation()}>
+                        <input value={editA} onChange={(e) => setEditA(e.target.value)} className="glass-input w-full rounded-xl px-3 py-1.5 text-xs" />
+                        <input value={editB} onChange={(e) => setEditB(e.target.value)} className="glass-input w-full rounded-xl px-3 py-1.5 text-xs" />
+                        <div className="flex justify-center gap-2">
+                          <button type="button" onClick={() => setEditId(null)} className="surface-chip rounded-full px-3 py-1 text-xs text-muted"><X className="inline h-3 w-3" /></button>
+                          <button type="button" onClick={() => { if (!editA.trim()) return; editDateIdea(activeCard.id, { title: editA.trim(), subtitle: editB.trim() }); setEditId(null); }} className="btn-aurora rounded-full px-3 py-1 text-xs font-semibold"><Check className="inline h-3 w-3" /></button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <h3 className="mt-4 font-display text-2xl font-semibold text-ink">{activeCard.title}</h3>
+                        <p className="mt-2 text-xs text-muted">{activeCard.subtitle}</p>
+                      </>
+                    )}
                   </motion.div>
                 ) : (
                   <div className="glass-panel flex h-[240px] flex-col items-center justify-center rounded-[32px] p-7 text-center">
@@ -524,49 +650,76 @@ export const TogetherView: React.FC = () => {
           </motion.section>
         )}
 
-        {tab === 'vinyl' && (
-          <motion.section key="vinyl" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-4">
-            <div className="flex flex-wrap justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => void handleAiSong()}
-                disabled={aiBusy === 'song'}
-                className="glass-panel inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-rosefx disabled:opacity-40"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                {aiBusy === 'song' ? '…' : t.together.aiSong}
-              </button>
-              <button type="button" onClick={() => openComposer('song')} className="btn-aurora inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold">
-                <Plus className="h-3.5 w-3.5" />
-                {t.together.addTrack}
-              </button>
-            </div>
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              {space.mixtape.map((tr) => (
-                <SpinningVinyl3D
-                  key={tr.id}
-                  title={tr.title}
-                  artist={tr.artist}
-                  dedication={tr.dedication}
-                  addedByName={tr.addedByUid === user.uid ? user.displayName : partner?.displayName || 'Partner'}
-                  vinylColor={tr.vinylColor}
-                  playing={playingId === tr.id}
-                  onToggle={() => toggleVinyl(tr.id)}
-                  flipLabel={t.together.flipNote}
-                  frontLabel={t.together.frontVinyl}
-                  externalUrl={tr.url}
-                  externalLabel={t.together.listenExternal}
-                />
-              ))}
-              {space.mixtape.length === 0 && (
-                <div className="glass-panel flex flex-col items-center gap-3 rounded-3xl p-8 text-center sm:col-span-2">
-                  <MotionSticker name="vinyl" size={68} />
-                  <p className="text-sm text-muted">{t.together.addTrack}</p>
+        {tab === 'vinyl' && (() => {
+          const { recent, archived } = partitionByRecent7Days(space.mixtape, (tr) => tr.createdAt);
+          const shown = vinylMode === 'recent' ? recent : archived;
+          return (
+            <motion.section key="vinyl" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <RecentArchiveBar mode={vinylMode} onChange={setVinylMode} recentCount={recent.length} archivedCount={archived.length} lang={lang} layoutId="vinyl-archive-pill" />
+                <div className="ms-auto flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleAiSong()}
+                    disabled={aiBusy === 'song'}
+                    className="glass-panel inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-rosefx disabled:opacity-40"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    {aiBusy === 'song' ? '…' : t.together.aiSong}
+                  </button>
+                  <button type="button" onClick={() => openComposer('song')} className="btn-aurora inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold">
+                    <Plus className="h-3.5 w-3.5" />
+                    {t.together.addTrack}
+                  </button>
                 </div>
-              )}
-            </div>
-          </motion.section>
-        )}
+              </div>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {shown.map((tr) => (
+                  <div key={tr.id} className="group relative">
+                    {editId === tr.id ? (
+                      <div className="glass-panel space-y-2 rounded-3xl p-4">
+                        <input value={editA} onChange={(e) => setEditA(e.target.value)} className="glass-input w-full rounded-xl px-3 py-2 text-xs" />
+                        <input value={editB} onChange={(e) => setEditB(e.target.value)} className="glass-input w-full rounded-xl px-3 py-2 text-xs" />
+                        <div className="flex justify-end gap-2">
+                          <button type="button" onClick={() => setEditId(null)} className="surface-chip rounded-full px-3 py-1 text-xs text-muted"><X className="inline h-3 w-3" /></button>
+                          <button type="button" onClick={() => { if (!editA.trim()) return; editMixtapeTrack(tr.id, { title: editA.trim(), artist: editB.trim() }); setEditId(null); }} className="btn-aurora rounded-full px-3 py-1 text-xs font-semibold"><Check className="inline h-3 w-3" /></button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <SpinningVinyl3D
+                          title={tr.title}
+                          artist={tr.artist}
+                          dedication={tr.dedication}
+                          addedByName={tr.addedByUid === user.uid ? user.displayName : partner?.displayName || 'Partner'}
+                          vinylColor={tr.vinylColor}
+                          playing={playingId === tr.id}
+                          onToggle={() => toggleVinyl(tr.id)}
+                          flipLabel={t.together.flipNote}
+                          frontLabel={t.together.frontVinyl}
+                          externalUrl={tr.url}
+                          externalLabel={t.together.listenExternal}
+                        />
+                        {tr.addedByUid === user.uid && (
+                          <div className="absolute end-3 top-3 z-20 flex gap-1 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
+                            <button type="button" aria-label="Edit" onClick={() => { setEditId(tr.id); setEditA(tr.title); setEditB(tr.artist); }} className="glass-strong flex h-7 w-7 items-center justify-center rounded-full text-ink hover:text-rosefx"><Pencil className="h-3 w-3" /></button>
+                            <button type="button" aria-label="Delete" onClick={() => deleteMixtapeTrack(tr.id)} className="glass-strong flex h-7 w-7 items-center justify-center rounded-full text-ink hover:text-rosefx"><Trash2 className="h-3 w-3" /></button>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                ))}
+                {space.mixtape.length === 0 && (
+                  <div className="glass-panel flex flex-col items-center gap-3 rounded-3xl p-8 text-center sm:col-span-2">
+                    <MotionSticker name="vinyl" size={68} />
+                    <p className="text-sm text-muted">{t.together.addTrack}</p>
+                  </div>
+                )}
+              </div>
+            </motion.section>
+          );
+        })()}
 
         {tab === 'lounge' && (
           <motion.section key="lounge" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>

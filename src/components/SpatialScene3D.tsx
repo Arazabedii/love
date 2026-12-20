@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Flower2, Gem, Globe, Heart, Infinity as InfinityIcon, Orbit } from 'lucide-react';
+import { Flower2, Gem, Globe, Heart, Infinity as InfinityIcon, Orbit, Trees } from 'lucide-react';
 import type { SceneModelKey } from '../types';
 import { emitSpark } from './MotionPrimitives';
 import type { SpatialScene3DProps } from './SpatialScene3DCanvas';
@@ -13,7 +13,8 @@ const MODEL_BUTTONS: { id: SceneModelKey; icon: React.ComponentType<{ className?
   { id: 'galaxy', icon: Orbit, label: 'Galaxy' },
   { id: 'planet', icon: Globe, label: 'Saturn' },
   { id: 'lotus', icon: Flower2, label: 'Lotus' },
-  { id: 'prism', icon: InfinityIcon, label: 'Infinity' }
+  { id: 'prism', icon: InfinityIcon, label: 'Infinity' },
+  { id: 'sanctuary', icon: Trees, label: 'Sanctuary' }
 ];
 
 export interface SpatialScene3DWrapperProps extends SpatialScene3DProps {

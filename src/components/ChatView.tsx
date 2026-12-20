@@ -2,16 +2,20 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Camera,
+  Check,
   CheckCheck,
   Disc3,
   Gift,
   Heart,
   Image as ImageIcon,
   Languages,
+  Lock,
   Mail,
   MapPin,
   Mic,
   Pause,
+  Pencil,
+  Phone,
   Play,
   Plus,
   Reply,
@@ -21,11 +25,13 @@ import {
   Sparkles,
   Square,
   Timer,
+  Trash2,
   X
 } from 'lucide-react';
 import { useLove } from '../context/LoveContext';
 import { getPreferredAudioMimeType } from '../services/audio';
 import { uploadMediaAsset } from '../services/firebase';
+import { decryptMessageText, isEncryptedText } from '../services/e2ee';
 import {
   enhanceRomanticText,
   reframeGently,
@@ -38,6 +44,7 @@ import type { ChatMessage } from '../types';
 import { AvatarOrb, SPATIAL_EASE } from './GlassUI';
 import { emitSpark } from './MotionPrimitives';
 import { CHAT_STICKERS, MotionSticker, STICKER_KEYS, type StickerKey } from './MotionStickers';
+import { partitionByRecent7Days, RecentArchiveBar } from './RecentArchiveBar';
 
 const QUICK_REACTIONS = ['❤️', '✨', '🥹', '🔥', '🫶'];
 
@@ -50,18 +57,24 @@ export const ChatView: React.FC = () => {
     partner,
     space,
     sendChatMessage,
+    editChatMessage,
+    deleteChatMessage,
     toggleMessageReaction,
     saveMessageTranslation,
     setTyping,
     sendHeartbeatPulse,
     openComposer,
     setActiveTab,
+    setActiveModal,
     setMomentsSubTab,
     setTogetherSubTab,
     setSelectedLetterId,
     updateMyLiveLocation,
     focusMapAt,
     locating,
+    e2eeVersion,
+    pendingChatDraft,
+    consumePendingChatDraft,
     showToast
   } = useLove();
 
@@ -71,6 +84,10 @@ export const ChatView: React.FC = () => {
   const [showStickers, setShowStickers] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [searchQ, setSearchQ] = useState('');
+  const [chatMode, setChatMode] = useState<'recent' | 'archive'>('recent');
+  const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
+  const [editMsgDraft, setEditMsgDraft] = useState('');
+  const [decryptedMap, setDecryptedMap] = useState<Record<string, { ok: boolean; text: string }>>({});
   const [reactingId, setReactingId] = useState<string | null>(null);
   const [showTransIds, setShowTransIds] = useState<Record<string, boolean>>({});
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
@@ -105,6 +122,34 @@ export const ChatView: React.FC = () => {
   }, [space?.messages.length]);
 
   useEffect(() => {
+    if (pendingChatDraft) {
+      const draft = consumePendingChatDraft();
+      if (draft) setText(draft);
+    }
+  }, [pendingChatDraft, consumePendingChatDraft]);
+
+  useEffect(() => {
+    const spaceId = space?.config.spaceId;
+    if (!spaceId || !space?.messages) return;
+    let alive = true;
+    const encrypted = space.messages.filter((m) => isEncryptedText(m.text));
+    if (encrypted.length === 0) return;
+    void Promise.all(
+      encrypted.map(async (m) => ({ id: m.id, res: await decryptMessageText(spaceId, m.text) }))
+    ).then((pairs) => {
+      if (!alive) return;
+      const next: Record<string, { ok: boolean; text: string }> = {};
+      pairs.forEach(({ id, res }) => {
+        next[id] = res;
+      });
+      setDecryptedMap(next);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [space?.config.spaceId, space?.messages, e2eeVersion]);
+
+  useEffect(() => {
     return () => {
       audioElRef.current?.pause();
       if (recTimerRef.current) window.clearInterval(recTimerRef.current);
@@ -116,11 +161,18 @@ export const ChatView: React.FC = () => {
 
   const partnerPresence = partner ? space.presence[partner.uid] : undefined;
 
+  const { recent: recentMsgs, archived: archivedMsgs } = partitionByRecent7Days(
+    space.messages,
+    (m) => m.createdAt
+  );
   const messages = searchQ.trim()
-    ? space.messages.filter((m) =>
-        `${m.text} ${m.refTitle || ''}`.toLowerCase().includes(searchQ.toLowerCase())
-      )
-    : space.messages;
+    ? space.messages.filter((m) => {
+        const plain = isEncryptedText(m.text) ? decryptedMap[m.id]?.text || '' : m.text;
+        return `${plain} ${m.refTitle || ''}`.toLowerCase().includes(searchQ.toLowerCase());
+      })
+    : chatMode === 'recent'
+    ? recentMsgs
+    : archivedMsgs;
 
   const handleInputChange = (val: string) => {
     setText(val);
@@ -388,6 +440,16 @@ export const ChatView: React.FC = () => {
         <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
           <button
             type="button"
+            data-testid="open-private-call-btn"
+            onClick={() => setActiveModal('privateCall')}
+            aria-label="Private Call"
+            title={lang === 'fa' ? 'تماس خصوصی صوتی/تصویری' : 'Private Audio/Video Call'}
+            className="surface-chip flex h-8 w-8 items-center justify-center rounded-full text-muted hover:text-violetfx"
+          >
+            <Phone className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
             onClick={() => void handleSendLocation()}
             disabled={locating}
             aria-label={t.location.sendLocation}
@@ -438,6 +500,16 @@ export const ChatView: React.FC = () => {
 
       {/* Message Stream */}
       <div className="glass-panel relative z-10 flex-1 space-y-2.5 overflow-y-auto rounded-[28px] p-4">
+        {!searchQ.trim() && (
+          <RecentArchiveBar
+            mode={chatMode}
+            onChange={setChatMode}
+            recentCount={recentMsgs.length}
+            archivedCount={archivedMsgs.length}
+            lang={lang}
+            layoutId="chat-archive-pill"
+          />
+        )}
         {messages.length === 0 && (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
             <MotionSticker name="hug" size={76} />
@@ -450,7 +522,16 @@ export const ChatView: React.FC = () => {
           const dateKey = formatDateKey(new Date(m.createdAt));
           const showDivider = dateKey !== lastDateKey;
           lastDateKey = dateKey;
-          const displayText = showTransIds[m.id] && m.translations?.[lang] ? m.translations[lang]! : m.text;
+          const enc = isEncryptedText(m.text);
+          const decInfo = enc ? decryptedMap[m.id] : null;
+          const plainMsgText = enc
+            ? decInfo?.ok
+              ? decInfo.text
+              : lang === 'fa'
+              ? '🔒 پیام رمزگذاری‌شده (عبارت رمز را در تنظیمات وارد کنید)'
+              : '🔒 Encrypted message (enter passphrase in Settings)'
+            : m.text;
+          const displayText = showTransIds[m.id] && m.translations?.[lang] ? m.translations[lang]! : plainMsgText;
           const reactionValues = Object.values(m.reactions || {});
 
           return (
@@ -605,9 +686,38 @@ export const ChatView: React.FC = () => {
                         </button>
                       )}
 
-                      {m.type === 'text' && (
-                        <p className="whitespace-pre-wrap leading-relaxed break-words">{displayText}</p>
-                      )}
+                      {m.type === 'text' && editingMsgId === m.id ? (
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            value={editMsgDraft}
+                            onChange={(e) => setEditMsgDraft(e.target.value)}
+                            className="min-w-[140px] flex-1 rounded-xl bg-black/20 px-2.5 py-1 text-xs text-white outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!editMsgDraft.trim()) return;
+                              editChatMessage(m.id, editMsgDraft);
+                              setEditingMsgId(null);
+                            }}
+                            className="rounded-full bg-white/20 p-1 hover:bg-white/30"
+                          >
+                            <Check className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingMsgId(null)}
+                            className="rounded-full bg-white/10 p-1"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ) : m.type === 'text' ? (
+                        <p className="whitespace-pre-wrap leading-relaxed break-words">
+                          {enc && <Lock className="me-1 inline h-3 w-3 opacity-75" />}
+                          {displayText}
+                        </p>
+                      ) : null}
 
                       <div className="mt-1 flex items-center justify-end gap-1.5 text-[10px] opacity-75">
                         <span>{formatGregorianTime(m.createdAt)}</span>
@@ -639,10 +749,33 @@ export const ChatView: React.FC = () => {
                         <Reply className="h-2.5 w-2.5" />
                         {t.chat.reply}
                       </button>
-                      {m.type === 'text' && (
+                      {m.type === 'text' && !enc && (
                         <button type="button" onClick={() => void handleTranslate(m)} className="inline-flex items-center gap-0.5 hover:text-ink">
                           <Languages className="h-2.5 w-2.5" />
                           {showTransIds[m.id] ? t.chat.showOriginal : t.chat.translate}
+                        </button>
+                      )}
+                      {mine && m.type === 'text' && (!enc || decInfo?.ok) && (
+                        <button
+                          type="button"
+                          aria-label="Edit"
+                          onClick={() => {
+                            setEditingMsgId(m.id);
+                            setEditMsgDraft(plainMsgText);
+                          }}
+                          className="inline-flex items-center gap-0.5 hover:text-ink"
+                        >
+                          <Pencil className="h-2.5 w-2.5" />
+                        </button>
+                      )}
+                      {mine && (
+                        <button
+                          type="button"
+                          aria-label="Delete"
+                          onClick={() => deleteChatMessage(m.id)}
+                          className="inline-flex items-center gap-0.5 hover:text-rosefx"
+                        >
+                          <Trash2 className="h-2.5 w-2.5" />
                         </button>
                       )}
                     </div>

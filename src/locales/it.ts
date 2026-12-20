@@ -114,7 +114,7 @@ const it: LocaleDict = {
     aiQuestion: 'Domanda AI',
     aiSparkTitle: 'Scintilla AI di oggi',
     sparkToday: 'Scintilla',
-    aiLive: 'Gemini 3.5 Flash',
+    aiLive: 'Gemini Helium · Neon',
     aiOffline: 'Assistente integrato'
   },
 

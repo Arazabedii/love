@@ -20,6 +20,7 @@ import {
   updateUserProfileDetails
 } from '../services/firebase';
 import { getSavedGeminiKey, saveGeminiKey } from '../services/gemini';
+import { encryptMessageText, isE2eeEnabled } from '../services/e2ee';
 import { getThemeMeta, VALID_SCENE_MODELS, VALID_THEMES } from '../data/themes';
 import { requestBrowserLocation } from '../services/location';
 import { emitSpark } from '../components/MotionPrimitives';
@@ -46,7 +47,9 @@ import type {
   MixtapeTrack,
   MoodKey,
   NavTab,
+  PassportStamp,
   PublicUserCard,
+  RhythmEvent,
   SceneModelKey,
   SoftLandingMessage,
   ThemeMode,
@@ -90,10 +93,16 @@ interface LoveContextValue {
 
   activeTab: NavTab;
   setActiveTab: (tab: NavTab) => void;
-  momentsSubTab: 'gallery' | 'atlas' | 'magazine' | 'jar';
-  setMomentsSubTab: (s: 'gallery' | 'atlas' | 'magazine' | 'jar') => void;
+  momentsSubTab: 'gallery' | 'atlas' | 'magazine' | 'jar' | 'passport';
+  setMomentsSubTab: (s: 'gallery' | 'atlas' | 'magazine' | 'jar' | 'passport') => void;
   togetherSubTab: 'coupons' | 'watch' | 'dates' | 'vinyl' | 'lounge' | 'games';
   setTogetherSubTab: (s: 'coupons' | 'watch' | 'dates' | 'vinyl' | 'lounge' | 'games') => void;
+  watchPartyTarget: { itemId?: string; title: string; url: string } | null;
+  openWatchParty: (target?: { itemId?: string; title: string; url: string } | null) => void;
+  e2eeVersion: number;
+  bumpE2eeVersion: () => void;
+  pendingChatDraft: string | null;
+  consumePendingChatDraft: () => string | null;
   selectedLetterId: string | null;
   setSelectedLetterId: (id: string | null) => void;
   activeModal: ActiveModal;
@@ -105,6 +114,28 @@ interface LoveContextValue {
   cancelOutgoingRequest: (reqId: string) => Promise<void>;
   unpairPartner: () => Promise<void>;
   deleteEnvelope: (id: string) => void;
+  editEnvelope: (id: string, patch: Partial<Pick<Envelope, 'title' | 'subtitle' | 'body' | 'unlockDate'>>) => void;
+  editChatMessage: (id: string, text: string) => void;
+  deleteChatMessage: (id: string) => void;
+  editMemory: (id: string, patch: Partial<Pick<Memory, 'title' | 'story' | 'place' | 'dateIso'>>) => void;
+  deleteMemory: (id: string) => void;
+  editGratitudeNote: (id: string, text: string) => void;
+  deleteGratitudeNote: (id: string) => void;
+  editWatchItem: (id: string, patch: Partial<Pick<WatchItem, 'title' | 'url' | 'durationLabel' | 'note' | 'category'>>) => void;
+  deleteWatchItem: (id: string) => void;
+  editCoupon: (id: string, patch: Partial<Pick<Coupon, 'title' | 'subtitle' | 'iconKey'>>) => void;
+  deleteCoupon: (id: string) => void;
+  editDateIdea: (id: string, patch: Partial<Pick<DateIdea, 'title' | 'subtitle' | 'tag'>>) => void;
+  deleteDateIdea: (id: string) => void;
+  editMixtapeTrack: (id: string, patch: Partial<Pick<MixtapeTrack, 'title' | 'artist' | 'url' | 'dedication'>>) => void;
+  deleteMixtapeTrack: (id: string) => void;
+  deleteDailyQuestion: (id: string) => void;
+  addPassportStamp: (stamp: Omit<PassportStamp, 'id' | 'authorUid' | 'createdAt'>) => void;
+  editPassportStamp: (id: string, patch: Partial<Pick<PassportStamp, 'city' | 'country' | 'dateIso' | 'status' | 'note'>>) => void;
+  deletePassportStamp: (id: string) => void;
+  addRhythmEvent: (ev: Omit<RhythmEvent, 'id' | 'authorUid' | 'createdAt'>) => void;
+  editRhythmEvent: (id: string, patch: Partial<Pick<RhythmEvent, 'title' | 'dateIso' | 'category' | 'note'>>) => void;
+  deleteRhythmEvent: (id: string) => void;
   resetDateVotes: () => void;
 
   daysTogether: number;
@@ -208,8 +239,11 @@ export const LoveProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [outgoingRequests, setOutgoingRequests] = useState<ConnectionRequest[]>([]);
 
   const [activeTab, setActiveTab] = useState<NavTab>('home');
-  const [momentsSubTab, setMomentsSubTab] = useState<'gallery' | 'atlas' | 'magazine' | 'jar'>('gallery');
+  const [momentsSubTab, setMomentsSubTab] = useState<'gallery' | 'atlas' | 'magazine' | 'jar' | 'passport'>('gallery');
   const [togetherSubTab, setTogetherSubTab] = useState<'coupons' | 'watch' | 'dates' | 'vinyl' | 'lounge' | 'games'>('coupons');
+  const [watchPartyTarget, setWatchPartyTarget] = useState<{ itemId?: string; title: string; url: string } | null>(null);
+  const [e2eeVersion, setE2eeVersion] = useState(0);
+  const [pendingChatDraft, setPendingChatDraft] = useState<string | null>(null);
   const [selectedLetterId, setSelectedLetterId] = useState<string | null>(null);
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [settingsInitialTab, setSettingsInitialTab] = useState<'account' | 'prefs'>('account');
@@ -521,20 +555,125 @@ export const LoveProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setActiveModal('composer');
   }, []);
 
+  const openWatchParty = useCallback((target: { itemId?: string; title: string; url: string } | null = null) => {
+    setWatchPartyTarget(target);
+    setActiveModal('watchParty');
+  }, []);
+
+  const bumpE2eeVersion = useCallback(() => setE2eeVersion((n) => n + 1), []);
+  const consumePendingChatDraft = useCallback(() => {
+    const val = pendingChatDraft;
+    setPendingChatDraft(null);
+    return val;
+  }, [pendingChatDraft]);
+
+  // Wave-2 #5: PWA App Badging API (unread messages + unread unlocked letters)
+  useEffect(() => {
+    const nav = navigator as Navigator & {
+      setAppBadge?: (count?: number) => Promise<void>;
+      clearAppBadge?: () => Promise<void>;
+    };
+    if (!user || !space || typeof nav.setAppBadge !== 'function') return;
+    const unreadMsgs = space.messages.filter(
+      (m) => m.senderUid !== user.uid && !(m.readBy || []).includes(user.uid)
+    ).length;
+    const unreadLetters = space.envelopes.filter(
+      (e) => e.recipientUid === user.uid && !e.readAt && !e.unlockDate && !e.unlockOnRain && !e.unlockMood && !e.unlockPlace
+    ).length;
+    const total = unreadMsgs + unreadLetters;
+    if (total > 0) void nav.setAppBadge(total).catch(() => undefined);
+    else void nav.clearAppBadge?.().catch(() => undefined);
+  }, [user, space]);
+
+  const shareHandledRef = useRef(false);
+  // Wave-2 #5: PWA Share Target & Shortcut query routing
+  useEffect(() => {
+    if (!user?.spaceId || !space || shareHandledRef.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get('tab');
+    const actionParam = params.get('action');
+    const shareTitle = params.get('shareTitle') || '';
+    const shareText = params.get('shareText') || '';
+    const shareUrl = params.get('shareUrl') || '';
+    if (!tabParam && !actionParam && !shareTitle && !shareText && !shareUrl) return;
+    shareHandledRef.current = true;
+    window.history.replaceState({}, '', window.location.pathname);
+
+    if (tabParam === 'chat' || tabParam === 'letters' || tabParam === 'moments' || tabParam === 'together' || tabParam === 'dashboard') {
+      setActiveTab(tabParam);
+    }
+    if (actionParam === 'ai') setActiveModal('aiCompanion');
+    else if (actionParam === 'dualMoment') setActiveModal('dualMoment');
+    else if (actionParam === 'nightstand') setActiveModal('nightstand');
+
+    const combinedUrl = shareUrl || (shareText.match(/https?:\/\/\S+/)?.[0] || '');
+    if (combinedUrl && /(youtube\.com|youtu\.be|vimeo\.com|\.mp4|\.webm)/i.test(combinedUrl)) {
+      openWatchParty({ title: shareTitle || 'Shared Video', url: combinedUrl });
+    } else if (shareTitle || shareText || shareUrl) {
+      setPendingChatDraft([shareTitle, shareText, shareUrl].filter(Boolean).join(' — '));
+      setActiveTab('chat');
+      showToast('✨ Shared into Halo');
+    }
+  }, [user?.spaceId, space, openWatchParty, showToast]);
+
   const sendChatMessage = useCallback(
     (payload: Omit<ChatMessage, 'id' | 'senderUid' | 'reactions' | 'readBy' | 'createdAt'>) => {
       if (!user?.spaceId) return;
-      const msg: ChatMessage = {
-        ...payload,
-        id: `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-        senderUid: user.uid,
-        reactions: {},
-        readBy: [user.uid],
-        createdAt: Date.now()
+      const spaceId = user.spaceId;
+      const msgId = `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      const createdAt = Date.now();
+      const shouldEncrypt = payload.type === 'text' && isE2eeEnabled(spaceId);
+
+      const finalize = (finalText: string) => {
+        const msg: ChatMessage = {
+          ...payload,
+          text: finalText,
+          id: msgId,
+          senderUid: user.uid,
+          reactions: {},
+          readBy: [user.uid],
+          createdAt
+        };
+        commitSpace((prev) => ({ ...prev, messages: [...prev.messages, msg] }));
+        void syncCloudDoc(spaceId, 'messages', msg.id, msg as unknown as Record<string, unknown>);
+        triggerGentleHaptic(10);
       };
-      commitSpace((prev) => ({ ...prev, messages: [...prev.messages, msg] }));
-      void syncCloudDoc(user.spaceId, 'messages', msg.id, msg as unknown as Record<string, unknown>);
-      triggerGentleHaptic(10);
+
+      if (shouldEncrypt) {
+        void encryptMessageText(spaceId, payload.text).then(finalize);
+      } else {
+        finalize(payload.text);
+      }
+    },
+    [user, commitSpace]
+  );
+
+  const editChatMessage = useCallback(
+    (id: string, text: string) => {
+      if (!user?.spaceId || !text.trim()) return;
+      const spaceId = user.spaceId;
+      const apply = (finalText: string) => {
+        commitSpace((prev) => ({
+          ...prev,
+          messages: prev.messages.map((m) => {
+            if (m.id !== id) return m;
+            const updated = { ...m, text: finalText, updatedAt: Date.now() };
+            void syncCloudDoc(spaceId, 'messages', id, updated as unknown as Record<string, unknown>);
+            return updated;
+          })
+        }));
+      };
+      if (isE2eeEnabled(spaceId)) void encryptMessageText(spaceId, text.trim()).then(apply);
+      else apply(text.trim());
+    },
+    [user, commitSpace]
+  );
+
+  const deleteChatMessage = useCallback(
+    (id: string) => {
+      if (!user?.spaceId) return;
+      commitSpace((prev) => ({ ...prev, messages: prev.messages.filter((m) => m.id !== id) }));
+      void deleteCloudDoc(user.spaceId, 'messages', id);
     },
     [user, commitSpace]
   );
@@ -1217,6 +1356,273 @@ export const LoveProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [user, commitSpace, showToast, t.modals.saved]
   );
 
+  // Universal Wave-2 Edit / Delete CRUD Helpers
+  const editEnvelope = useCallback(
+    (id: string, patch: Partial<Pick<Envelope, 'title' | 'subtitle' | 'body' | 'unlockDate'>>) => {
+      if (!user?.spaceId) return;
+      commitSpace((prev) => ({
+        ...prev,
+        envelopes: prev.envelopes.map((e) => {
+          if (e.id !== id) return e;
+          const updated = { ...e, ...patch, updatedAt: Date.now() };
+          void syncCloudDoc(user.spaceId!, 'envelopes', id, updated as unknown as Record<string, unknown>);
+          return updated;
+        })
+      }));
+      showToast(t.modals.saved);
+    },
+    [user, commitSpace, showToast, t.modals.saved]
+  );
+
+  const editMemory = useCallback(
+    (id: string, patch: Partial<Pick<Memory, 'title' | 'story' | 'place' | 'dateIso'>>) => {
+      if (!user?.spaceId) return;
+      commitSpace((prev) => ({
+        ...prev,
+        memories: prev.memories.map((m) => {
+          if (m.id !== id) return m;
+          const updated = { ...m, ...patch, updatedAt: Date.now() };
+          void syncCloudDoc(user.spaceId!, 'memories', id, updated as unknown as Record<string, unknown>);
+          return updated;
+        })
+      }));
+      showToast(t.modals.saved);
+    },
+    [user, commitSpace, showToast, t.modals.saved]
+  );
+
+  const deleteMemory = useCallback(
+    (id: string) => {
+      if (!user?.spaceId) return;
+      commitSpace((prev) => ({ ...prev, memories: prev.memories.filter((m) => m.id !== id) }));
+      void deleteCloudDoc(user.spaceId, 'memories', id);
+    },
+    [user, commitSpace]
+  );
+
+  const editGratitudeNote = useCallback(
+    (id: string, text: string) => {
+      if (!user?.spaceId || !text.trim()) return;
+      commitSpace((prev) => ({
+        ...prev,
+        gratitudeJar: prev.gratitudeJar.map((g) => {
+          if (g.id !== id) return g;
+          const updated = { ...g, text: text.trim(), updatedAt: Date.now() };
+          void syncCloudDoc(user.spaceId!, 'gratitudeJar', id, updated as unknown as Record<string, unknown>);
+          return updated;
+        })
+      }));
+      showToast(t.modals.saved);
+    },
+    [user, commitSpace, showToast, t.modals.saved]
+  );
+
+  const deleteGratitudeNote = useCallback(
+    (id: string) => {
+      if (!user?.spaceId) return;
+      commitSpace((prev) => ({ ...prev, gratitudeJar: prev.gratitudeJar.filter((g) => g.id !== id) }));
+      void deleteCloudDoc(user.spaceId, 'gratitudeJar', id);
+    },
+    [user, commitSpace]
+  );
+
+  const editWatchItem = useCallback(
+    (id: string, patch: Partial<Pick<WatchItem, 'title' | 'url' | 'durationLabel' | 'note' | 'category'>>) => {
+      if (!user?.spaceId) return;
+      commitSpace((prev) => ({
+        ...prev,
+        watchList: prev.watchList.map((w) => {
+          if (w.id !== id) return w;
+          const updated = { ...w, ...patch, updatedAt: Date.now() };
+          void syncCloudDoc(user.spaceId!, 'watchList', id, updated as unknown as Record<string, unknown>);
+          return updated;
+        })
+      }));
+      showToast(t.modals.saved);
+    },
+    [user, commitSpace, showToast, t.modals.saved]
+  );
+
+  const deleteWatchItem = useCallback(
+    (id: string) => {
+      if (!user?.spaceId) return;
+      commitSpace((prev) => ({ ...prev, watchList: prev.watchList.filter((w) => w.id !== id) }));
+      void deleteCloudDoc(user.spaceId, 'watchList', id);
+    },
+    [user, commitSpace]
+  );
+
+  const editCoupon = useCallback(
+    (id: string, patch: Partial<Pick<Coupon, 'title' | 'subtitle' | 'iconKey'>>) => {
+      if (!user?.spaceId) return;
+      commitSpace((prev) => ({
+        ...prev,
+        coupons: prev.coupons.map((c) => {
+          if (c.id !== id) return c;
+          const updated = { ...c, ...patch, updatedAt: Date.now() };
+          void syncCloudDoc(user.spaceId!, 'coupons', id, updated as unknown as Record<string, unknown>);
+          return updated;
+        })
+      }));
+      showToast(t.modals.saved);
+    },
+    [user, commitSpace, showToast, t.modals.saved]
+  );
+
+  const deleteCoupon = useCallback(
+    (id: string) => {
+      if (!user?.spaceId) return;
+      commitSpace((prev) => ({ ...prev, coupons: prev.coupons.filter((c) => c.id !== id) }));
+      void deleteCloudDoc(user.spaceId, 'coupons', id);
+    },
+    [user, commitSpace]
+  );
+
+  const editDateIdea = useCallback(
+    (id: string, patch: Partial<Pick<DateIdea, 'title' | 'subtitle' | 'tag'>>) => {
+      if (!user?.spaceId) return;
+      commitSpace((prev) => ({
+        ...prev,
+        dateMatch: prev.dateMatch.map((d) => {
+          if (d.id !== id) return d;
+          const updated = { ...d, ...patch, updatedAt: Date.now() };
+          void syncCloudDoc(user.spaceId!, 'dateMatch', id, updated as unknown as Record<string, unknown>);
+          return updated;
+        })
+      }));
+      showToast(t.modals.saved);
+    },
+    [user, commitSpace, showToast, t.modals.saved]
+  );
+
+  const deleteDateIdea = useCallback(
+    (id: string) => {
+      if (!user?.spaceId) return;
+      commitSpace((prev) => ({ ...prev, dateMatch: prev.dateMatch.filter((d) => d.id !== id) }));
+      void deleteCloudDoc(user.spaceId, 'dateMatch', id);
+    },
+    [user, commitSpace]
+  );
+
+  const editMixtapeTrack = useCallback(
+    (id: string, patch: Partial<Pick<MixtapeTrack, 'title' | 'artist' | 'url' | 'dedication'>>) => {
+      if (!user?.spaceId) return;
+      commitSpace((prev) => ({
+        ...prev,
+        mixtape: prev.mixtape.map((tr) => {
+          if (tr.id !== id) return tr;
+          const updated = { ...tr, ...patch, updatedAt: Date.now() };
+          void syncCloudDoc(user.spaceId!, 'mixtape', id, updated as unknown as Record<string, unknown>);
+          return updated;
+        })
+      }));
+      showToast(t.modals.saved);
+    },
+    [user, commitSpace, showToast, t.modals.saved]
+  );
+
+  const deleteMixtapeTrack = useCallback(
+    (id: string) => {
+      if (!user?.spaceId) return;
+      commitSpace((prev) => ({ ...prev, mixtape: prev.mixtape.filter((tr) => tr.id !== id) }));
+      void deleteCloudDoc(user.spaceId, 'mixtape', id);
+    },
+    [user, commitSpace]
+  );
+
+  const deleteDailyQuestion = useCallback(
+    (id: string) => {
+      if (!user?.spaceId) return;
+      commitSpace((prev) => ({ ...prev, dailyQuestions: prev.dailyQuestions.filter((q) => q.id !== id) }));
+      void deleteCloudDoc(user.spaceId, 'dailyQuestions', id);
+    },
+    [user, commitSpace]
+  );
+
+  const addPassportStamp = useCallback(
+    (stamp: Omit<PassportStamp, 'id' | 'authorUid' | 'createdAt'>) => {
+      if (!user?.spaceId) return;
+      const entry: PassportStamp = {
+        ...stamp,
+        id: `ps-${Date.now().toString(36)}`,
+        authorUid: user.uid,
+        createdAt: Date.now()
+      };
+      commitSpace((prev) => ({ ...prev, passportStamps: [entry, ...(prev.passportStamps || [])] }));
+      void syncCloudDoc(user.spaceId, 'passportStamps', entry.id, entry as unknown as Record<string, unknown>);
+      playSoftChime();
+    },
+    [user, commitSpace]
+  );
+
+  const editPassportStamp = useCallback(
+    (id: string, patch: Partial<Pick<PassportStamp, 'city' | 'country' | 'dateIso' | 'status' | 'note'>>) => {
+      if (!user?.spaceId) return;
+      commitSpace((prev) => ({
+        ...prev,
+        passportStamps: (prev.passportStamps || []).map((ps) => {
+          if (ps.id !== id) return ps;
+          const updated = { ...ps, ...patch, updatedAt: Date.now() };
+          void syncCloudDoc(user.spaceId!, 'passportStamps', id, updated as unknown as Record<string, unknown>);
+          return updated;
+        })
+      }));
+      showToast(t.modals.saved);
+    },
+    [user, commitSpace, showToast, t.modals.saved]
+  );
+
+  const deletePassportStamp = useCallback(
+    (id: string) => {
+      if (!user?.spaceId) return;
+      commitSpace((prev) => ({ ...prev, passportStamps: (prev.passportStamps || []).filter((ps) => ps.id !== id) }));
+      void deleteCloudDoc(user.spaceId, 'passportStamps', id);
+    },
+    [user, commitSpace]
+  );
+
+  const addRhythmEvent = useCallback(
+    (ev: Omit<RhythmEvent, 'id' | 'authorUid' | 'createdAt'>) => {
+      if (!user?.spaceId) return;
+      const entry: RhythmEvent = {
+        ...ev,
+        id: `rh-${Date.now().toString(36)}`,
+        authorUid: user.uid,
+        createdAt: Date.now()
+      };
+      commitSpace((prev) => ({ ...prev, rhythmEvents: [entry, ...(prev.rhythmEvents || [])] }));
+      void syncCloudDoc(user.spaceId, 'rhythmEvents', entry.id, entry as unknown as Record<string, unknown>);
+      playSoftChime();
+    },
+    [user, commitSpace]
+  );
+
+  const editRhythmEvent = useCallback(
+    (id: string, patch: Partial<Pick<RhythmEvent, 'title' | 'dateIso' | 'category' | 'note'>>) => {
+      if (!user?.spaceId) return;
+      commitSpace((prev) => ({
+        ...prev,
+        rhythmEvents: (prev.rhythmEvents || []).map((ev) => {
+          if (ev.id !== id) return ev;
+          const updated = { ...ev, ...patch, updatedAt: Date.now() };
+          void syncCloudDoc(user.spaceId!, 'rhythmEvents', id, updated as unknown as Record<string, unknown>);
+          return updated;
+        })
+      }));
+      showToast(t.modals.saved);
+    },
+    [user, commitSpace, showToast, t.modals.saved]
+  );
+
+  const deleteRhythmEvent = useCallback(
+    (id: string) => {
+      if (!user?.spaceId) return;
+      commitSpace((prev) => ({ ...prev, rhythmEvents: (prev.rhythmEvents || []).filter((ev) => ev.id !== id) }));
+      void deleteCloudDoc(user.spaceId, 'rhythmEvents', id);
+    },
+    [user, commitSpace]
+  );
+
   const openSettings = useCallback((tab: 'account' | 'prefs' = 'account') => {
     setSettingsInitialTab(tab);
     setActiveModal('settings');
@@ -1258,6 +1664,12 @@ export const LoveProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setMomentsSubTab,
     togetherSubTab,
     setTogetherSubTab,
+    watchPartyTarget,
+    openWatchParty,
+    e2eeVersion,
+    bumpE2eeVersion,
+    pendingChatDraft,
+    consumePendingChatDraft,
     selectedLetterId,
     setSelectedLetterId,
     activeModal,
@@ -1269,6 +1681,28 @@ export const LoveProvider: React.FC<{ children: React.ReactNode }> = ({ children
     cancelOutgoingRequest,
     unpairPartner,
     deleteEnvelope,
+    editEnvelope,
+    editChatMessage,
+    deleteChatMessage,
+    editMemory,
+    deleteMemory,
+    editGratitudeNote,
+    deleteGratitudeNote,
+    editWatchItem,
+    deleteWatchItem,
+    editCoupon,
+    deleteCoupon,
+    editDateIdea,
+    deleteDateIdea,
+    editMixtapeTrack,
+    deleteMixtapeTrack,
+    deleteDailyQuestion,
+    addPassportStamp,
+    editPassportStamp,
+    deletePassportStamp,
+    addRhythmEvent,
+    editRhythmEvent,
+    deleteRhythmEvent,
     resetDateVotes,
     daysTogether,
     pulseTick,

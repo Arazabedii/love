@@ -3,11 +3,15 @@ import { motion } from 'framer-motion';
 import {
   ArrowRight,
   Camera,
+  Check,
   Hand,
   Heart,
   Lock,
   MapPin,
-  Sparkles
+  Pencil,
+  Sparkles,
+  Trash2,
+  X
 } from 'lucide-react';
 import { useLove } from '../context/LoveContext';
 import { generateAiDailyQuestion } from '../services/gemini';
@@ -20,6 +24,7 @@ import { LiveBridgeCard } from './LiveBridgeCard';
 import { SPATIAL_EASE } from './GlassUI';
 import { BlurFade, BorderBeam, MagneticButton, NumberTicker, SpotlightCard } from './MotionPrimitives';
 import { MotionSticker } from './MotionStickers';
+import { partitionByRecent7Days, RecentArchiveBar } from './RecentArchiveBar';
 
 const MOOD_LIST: MoodKey[] = ['inLove', 'missingYou', 'cozy', 'playful', 'hug', 'calm'];
 
@@ -42,6 +47,7 @@ export const HomeView: React.FC = () => {
     updateMood,
     submitDailyAnswer,
     addDailyQuestion,
+    deleteDailyQuestion,
     dropInstantPhoto,
     setActiveTab,
     setMomentsSubTab,
@@ -50,7 +56,9 @@ export const HomeView: React.FC = () => {
   } = useLove();
 
   const [draft, setDraft] = useState('');
+  const [editingMyAns, setEditingMyAns] = useState(false);
   const [showPast, setShowPast] = useState(false);
+  const [pastMode, setPastMode] = useState<'recent' | 'archive'>('recent');
   const [qAiBusy, setQAiBusy] = useState(false);
   const [dropBusy, setDropBusy] = useState(false);
   const [dropPreview, setDropPreview] = useState(false);
@@ -358,11 +366,12 @@ export const HomeView: React.FC = () => {
       </BlurFade>
 
       {/* Quick Ritual Pills with Animated Stickers */}
-      <BlurFade delay={0.08} className="mb-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+      <BlurFade delay={0.08} className="mb-5 grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
         {([
           { id: 'canvas', label: t.halo.canvasTitle, sticker: 'hugSend' as const, action: () => setActiveModal('canvas') },
           { id: 'dual', label: t.halo.dualTitle, sticker: 'inLove' as const, action: () => setActiveModal('dualMoment') },
           { id: 'day', label: t.halo.daySummaryTitle, sticker: 'cozy' as const, action: () => setActiveModal('daySummary') },
+          { id: 'night', label: lang === 'fa' ? 'شب‌خواب' : 'Nightstand', sticker: 'missingYou' as const, action: () => setActiveModal('nightstand') },
           { id: 'soft', label: t.home.ritualSoftLanding, sticker: 'calm' as const, action: () => setActiveModal('softLanding') },
           { id: 'evening', label: t.home.ritualEvening, sticker: 'aiSpark' as const, action: () => setActiveModal('eveningCurator') },
           { id: 'jar', label: t.home.ritualJar, sticker: 'gift' as const, action: () => { setMomentsSubTab('jar'); setActiveTab('moments'); } }
@@ -421,8 +430,14 @@ export const HomeView: React.FC = () => {
                 {todayQ.prompt[lang]}
               </h2>
 
-              {!myAns ? (
-                <form onSubmit={handleSubmitQ} className="mt-4 space-y-3">
+              {!myAns || editingMyAns ? (
+                <form
+                  onSubmit={(e) => {
+                    handleSubmitQ(e);
+                    setEditingMyAns(false);
+                  }}
+                  className="mt-4 space-y-3"
+                >
                   <textarea
                     rows={2}
                     value={draft}
@@ -430,9 +445,24 @@ export const HomeView: React.FC = () => {
                     placeholder={t.home.answerPlaceholder}
                     className="glass-input w-full resize-none rounded-2xl p-3.5 text-sm"
                   />
-                  <button type="submit" disabled={!draft.trim()} className="btn-aurora rounded-full px-5 py-2 text-xs font-semibold">
-                    {t.home.submitAnswer}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button type="submit" disabled={!draft.trim()} className="btn-aurora inline-flex items-center gap-1 rounded-full px-5 py-2 text-xs font-semibold">
+                      <Check className="h-3.5 w-3.5" />
+                      {t.home.submitAnswer}
+                    </button>
+                    {editingMyAns && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingMyAns(false);
+                          setDraft('');
+                        }}
+                        className="surface-chip inline-flex items-center gap-1 rounded-full px-3.5 py-2 text-xs text-muted"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </form>
               ) : bothAnswered ? (
                 <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -449,8 +479,19 @@ export const HomeView: React.FC = () => {
                 </div>
               ) : (
                 <div className="mt-4 space-y-2.5">
-                  <div className="surface-inset rounded-2xl p-3.5 text-sm text-ink">
-                    {myAns}
+                  <div className="surface-inset flex items-start justify-between gap-2 rounded-2xl p-3.5 text-sm text-ink">
+                    <span>{myAns}</span>
+                    <button
+                      type="button"
+                      aria-label="Edit answer"
+                      onClick={() => {
+                        setDraft(myAns);
+                        setEditingMyAns(true);
+                      }}
+                      className="surface-chip flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted hover:text-ink"
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </button>
                   </div>
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-violetfx/15 px-3 py-1 text-xs font-medium text-violetfx">
                     <Lock className="h-3.5 w-3.5" />
@@ -458,19 +499,64 @@ export const HomeView: React.FC = () => {
                   </span>
                 </div>
               )}
+              {todayQ && !partnerAns && space.dailyQuestions.length > 1 && (
+                <div className="mt-3 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => deleteDailyQuestion(todayQ.id)}
+                    className="inline-flex items-center gap-1 text-[10px] text-muted hover:text-rosefx"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    {lang === 'fa' ? 'حذف سؤال' : 'Delete question'}
+                  </button>
+                </div>
+              )}
             </>
           )}
-          {showPast && (
-            <div className="mt-4 space-y-3">
-              {space.dailyQuestions.slice(1).map((pq) => (
-                <div key={pq.id} className="surface-inset rounded-2xl p-3.5">
-                  <p className="text-[10px] text-muted">{formatGregorianDate(pq.id, lang, 'medium')}</p>
-                  <p className="mt-1 font-display text-base font-semibold text-ink">{pq.prompt[lang]}</p>
-                  {pq.answers[user.uid] && <p className="mt-1.5 text-xs text-ink">{pq.answers[user.uid]}</p>}
-                </div>
-              ))}
-            </div>
-          )}
+          {showPast && (() => {
+            const pastList = space.dailyQuestions.slice(1);
+            const { recent, archived } = partitionByRecent7Days(
+              pastList,
+              (pq) => pq.createdAt || Date.parse(pq.id.slice(0, 10)) || 0
+            );
+            const shown = pastMode === 'recent' ? recent : archived;
+            return (
+              <div className="mt-4 space-y-3">
+                <RecentArchiveBar
+                  mode={pastMode}
+                  onChange={setPastMode}
+                  recentCount={recent.length}
+                  archivedCount={archived.length}
+                  lang={lang}
+                  layoutId="questions-archive-pill"
+                />
+                {shown.map((pq) => (
+                  <div key={pq.id} className="surface-inset rounded-2xl p-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[10px] text-muted">{formatGregorianDate(pq.id.slice(0, 10), lang, 'medium')}</p>
+                      {!pq.answers[partner?.uid || ''] && (
+                        <button
+                          type="button"
+                          onClick={() => deleteDailyQuestion(pq.id)}
+                          aria-label="Delete"
+                          className="text-muted hover:text-rosefx"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                    <p className="mt-1 font-display text-base font-semibold text-ink">{pq.prompt[lang]}</p>
+                    {pq.answers[user.uid] && <p className="mt-1.5 text-xs text-ink">{pq.answers[user.uid]}</p>}
+                  </div>
+                ))}
+                {shown.length === 0 && (
+                  <p className="py-3 text-center text-xs text-muted">
+                    {lang === 'fa' ? 'سؤالی در این بازه نیست.' : 'No questions in this window.'}
+                  </p>
+                )}
+              </div>
+            );
+          })()}
         </SpotlightCard>
 
         {/* Latest Chat Stream Preview */}

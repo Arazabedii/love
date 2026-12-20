@@ -10,12 +10,14 @@ import {
   Mail,
   MapPin,
   Pause,
+  Pencil,
   Play,
   Plus,
   Send,
   Sparkles,
   Sun,
-  Trash2
+  Trash2,
+  X
 } from 'lucide-react';
 import { useLove } from '../context/LoveContext';
 import { generateLetterReplyIdea, translateText } from '../services/gemini';
@@ -24,6 +26,7 @@ import { formatGregorianDate } from '../utils/dates';
 import type { Envelope } from '../types';
 import { SPATIAL_EASE, TiltGlassCard } from './GlassUI';
 import { MotionSticker } from './MotionStickers';
+import { groupByGregorianDate, partitionByRecent7Days, RecentArchiveBar } from './RecentArchiveBar';
 
 export const LettersView: React.FC = () => {
   const {
@@ -38,6 +41,7 @@ export const LettersView: React.FC = () => {
     setDemoRainPreview,
     updateMyLiveLocation,
     markEnvelopeRead,
+    editEnvelope,
     deleteEnvelope,
     selectedLetterId,
     setSelectedLetterId,
@@ -49,6 +53,11 @@ export const LettersView: React.FC = () => {
   } = useLove();
 
   const [scope, setScope] = useState<'received' | 'sent'>('received');
+  const [listMode, setListMode] = useState<'recent' | 'archive'>('recent');
+  const [editingLetterId, setEditingLetterId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editBody, setEditBody] = useState('');
+  const [editUnlockDate, setEditUnlockDate] = useState('');
   const [showTrans, setShowTrans] = useState<Record<string, boolean>>({});
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [replyIdea, setReplyIdea] = useState<string | null>(null);
@@ -243,8 +252,10 @@ export const LettersView: React.FC = () => {
             <div className="glass-panel flex flex-col items-center gap-2 rounded-3xl p-8 text-center text-sm text-muted">
               <MotionSticker name="letter" size={56} />
             </div>
-          ) : (
-            list.map((env) => {
+          ) : (() => {
+            const { recent, archived } = partitionByRecent7Days(list, (e) => e.createdAt);
+            const archivedGroups = groupByGregorianDate(archived, (e) => e.createdAt, lang);
+            const renderItem = (env: Envelope) => {
               const lock = lockInfo(env);
               return (
                 <TiltGlassCard
@@ -300,8 +311,32 @@ export const LettersView: React.FC = () => {
                   </div>
                 </TiltGlassCard>
               );
-            })
-          )}
+            };
+            return (
+              <>
+                <RecentArchiveBar
+                  mode={listMode}
+                  onChange={setListMode}
+                  recentCount={recent.length}
+                  archivedCount={archived.length}
+                  lang={lang}
+                  layoutId="letters-archive-pill"
+                />
+                {listMode === 'recent' ? (
+                  recent.map(renderItem)
+                ) : (
+                  <div className="space-y-4">
+                    {archivedGroups.map((g) => (
+                      <div key={g.dateKey} className="space-y-2.5">
+                        <p className="text-[11px] font-semibold text-muted">{g.label}</p>
+                        {g.items.map(renderItem)}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            );
+          })()}
         </div>
 
         <div className={`lg:col-span-7 ${selected ? 'block' : 'hidden lg:block'}`}>
@@ -342,6 +377,21 @@ export const LettersView: React.FC = () => {
                       <Languages className="h-3.5 w-3.5" />
                       <span>{showTrans[selected.id] ? t.letters.showOriginal : t.letters.translate}</span>
                     </button>
+                    {selected.authorUid === user.uid && !selected.readAt && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingLetterId(selected.id);
+                          setEditTitle(selected.title);
+                          setEditBody(selected.body);
+                          setEditUnlockDate(selected.unlockDate || '');
+                        }}
+                        aria-label="Edit"
+                        className="surface-chip flex h-8 w-8 items-center justify-center rounded-full text-muted hover:text-ink"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                     {selected.authorUid === user.uid && (
                       <button
                         type="button"
@@ -355,16 +405,67 @@ export const LettersView: React.FC = () => {
                   </div>
                 </div>
 
-                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-rosefx">
-                  {formatGregorianDate(selected.createdAt, lang, 'full')}
-                </p>
-                <h2 className="mt-2 font-display text-3xl font-semibold text-ink">
-                  {(showTrans[selected.id] && selected.translations?.[lang]?.title) || selected.title}
-                </h2>
-                <div className="my-5 h-px bg-gradient-to-r from-rosefx/40 via-violetfx/30 to-transparent" />
-                <p className="whitespace-pre-line text-sm sm:text-base leading-relaxed text-ink/90">
-                  {(showTrans[selected.id] && selected.translations?.[lang]?.body) || selected.body}
-                </p>
+                {editingLetterId === selected.id ? (
+                  <div className="space-y-3">
+                    <input
+                      value={editTitle}
+                      onChange={(e) => setEditTitle(e.target.value)}
+                      className="glass-input w-full rounded-xl px-3.5 py-2 font-display text-lg"
+                    />
+                    <textarea
+                      rows={5}
+                      value={editBody}
+                      onChange={(e) => setEditBody(e.target.value)}
+                      className="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm"
+                    />
+                    {selected.type === 'capsule' && (
+                      <input
+                        type="date"
+                        value={editUnlockDate}
+                        onChange={(e) => setEditUnlockDate(e.target.value)}
+                        dir="ltr"
+                        className="glass-input rounded-xl px-3 py-2 text-xs"
+                      />
+                    )}
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditingLetterId(null)}
+                        className="surface-chip inline-flex items-center gap-1 rounded-full px-4 py-1.5 text-xs text-muted"
+                      >
+                        <X className="h-3.5 w-3.5" /> {t.common.cancel}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!editTitle.trim()) return;
+                          editEnvelope(selected.id, {
+                            title: editTitle.trim(),
+                            body: editBody.trim(),
+                            unlockDate: selected.type === 'capsule' ? editUnlockDate || undefined : undefined
+                          });
+                          setEditingLetterId(null);
+                        }}
+                        className="btn-aurora rounded-full px-4 py-1.5 text-xs font-semibold"
+                      >
+                        {t.common.save}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-rosefx">
+                      {formatGregorianDate(selected.createdAt, lang, 'full')}
+                    </p>
+                    <h2 className="mt-2 font-display text-3xl font-semibold text-ink">
+                      {(showTrans[selected.id] && selected.translations?.[lang]?.title) || selected.title}
+                    </h2>
+                    <div className="my-5 h-px bg-gradient-to-r from-rosefx/40 via-violetfx/30 to-transparent" />
+                    <p className="whitespace-pre-line text-sm sm:text-base leading-relaxed text-ink/90">
+                      {(showTrans[selected.id] && selected.translations?.[lang]?.body) || selected.body}
+                    </p>
+                  </>
+                )}
 
                 {selected.audioUrl && (
                   <button

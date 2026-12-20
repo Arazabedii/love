@@ -114,7 +114,7 @@ const tr: LocaleDict = {
     aiQuestion: 'AI Soru',
     aiSparkTitle: 'Günün AI Kıvılcımı',
     sparkToday: 'Kıvılcım',
-    aiLive: 'Gemini 3.5 Flash',
+    aiLive: 'Gemini Helium · Neon',
     aiOffline: 'Dahili yardımcı'
   },
 

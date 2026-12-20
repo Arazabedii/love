@@ -34,6 +34,11 @@ import {
 } from '../services/notifications';
 import { savePrivateAiKey } from '../services/firebase';
 import {
+  clearE2eePassphrase,
+  isE2eeEnabled,
+  setE2eePassphrase
+} from '../services/e2ee';
+import {
   getSavedGeminiKey,
   hasPersonalGeminiKey,
   saveGeminiKey,
@@ -63,6 +68,7 @@ export const SettingsModal: React.FC = () => {
     setActiveTab,
     setActiveModal,
     settingsInitialTab,
+    bumpE2eeVersion,
     showToast
   } = useLove();
 
@@ -79,6 +85,33 @@ export const SettingsModal: React.FC = () => {
   const [testingAi, setTestingAi] = useState(false);
   const [aiTestMsg, setAiTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const aiActive = hasPersonalGeminiKey();
+
+  // Zero-Knowledge E2EE Chat Vault
+  const spaceId = user?.spaceId || '';
+  const [e2eeActive, setE2eeActive] = useState<boolean>(() => isE2eeEnabled(spaceId));
+  const [e2eeDraft, setE2eeDraft] = useState('');
+
+  const handleSaveE2ee = () => {
+    if (!spaceId) return;
+    if (e2eeDraft.trim().length < 4) {
+      showToast('Passphrase must be at least 4 characters');
+      return;
+    }
+    setE2eePassphrase(spaceId, e2eeDraft.trim());
+    setE2eeActive(true);
+    setE2eeDraft('');
+    bumpE2eeVersion();
+    showToast('🔐 E2EE Vault Enabled');
+  };
+
+  const handleClearE2ee = () => {
+    if (!spaceId) return;
+    clearE2eePassphrase(spaceId);
+    setE2eeActive(false);
+    setE2eeDraft('');
+    bumpE2eeVersion();
+    showToast('E2EE Vault Disabled');
+  };
 
   // Halo Micro-Sounds, Privacy PIN, Biometric FaceID/Fingerprint & Live Push Alerts
   const [soundOn, setSoundOn] = useState<boolean>(() => isMicroSoundEnabled());
@@ -510,6 +543,52 @@ export const SettingsModal: React.FC = () => {
                       {t.halo.setPin}
                     </button>
                   </div>
+                )}
+              </div>
+            </div>
+
+            {/* Zero-Knowledge End-to-End Encrypted Chat Vault (Wave-2 #9) */}
+            <div className="surface-inset space-y-2.5 rounded-2xl p-4" data-testid="e2ee-settings-card">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-2 text-xs font-semibold text-ink">
+                  <Shield className={`h-4 w-4 ${e2eeActive ? 'text-mintfx' : 'text-violetfx'}`} />
+                  <span>End-to-End Encrypted Chat Vault</span>
+                </span>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
+                    e2eeActive ? 'bg-mintfx/15 text-mintfx' : 'surface-chip text-muted'
+                  }`}
+                >
+                  {e2eeActive ? 'AES-256 Active' : 'Optional'}
+                </span>
+              </div>
+              <p className="text-[11px] leading-relaxed text-muted">
+                Enter a shared secret phrase known only to you two. New chat messages are encrypted in-browser with AES-GCM before leaving your device. The phrase is never uploaded.
+              </p>
+              <div className="flex gap-2">
+                <input
+                  type="password"
+                  dir="ltr"
+                  value={e2eeDraft}
+                  onChange={(e) => setE2eeDraft(e.target.value)}
+                  placeholder="Shared secret phrase (min 4 chars)…"
+                  className="glass-input min-w-0 flex-1 rounded-xl px-3 py-2 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={handleSaveE2ee}
+                  className="btn-aurora shrink-0 rounded-xl px-3.5 py-2 text-[11px] font-semibold"
+                >
+                  Save
+                </button>
+                {e2eeActive && (
+                  <button
+                    type="button"
+                    onClick={handleClearE2ee}
+                    className="surface-chip shrink-0 rounded-xl px-3 py-2 text-[11px] text-muted hover:text-rosefx"
+                  >
+                    Clear
+                  </button>
                 )}
               </div>
             </div>

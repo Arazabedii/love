@@ -114,7 +114,7 @@ const fa: LocaleDict = {
     aiQuestion: 'سؤال AI',
     aiSparkTitle: 'جرقه هوش مصنوعی امروز',
     sparkToday: 'جرقه امروز',
-    aiLive: 'Gemini 3.5 Flash',
+    aiLive: 'Gemini Helium · Neon',
     aiOffline: 'دستیار داخلی'
   },
 
