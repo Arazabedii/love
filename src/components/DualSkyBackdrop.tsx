@@ -1,6 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { isLightTheme } from '../data/themes';
+import { getThemeMeta, isLightTheme } from '../data/themes';
 import type { ThemeMode } from '../types';
+
+function hexToRgb01(hex: string): [number, number, number] {
+  const c = hex.replace('#', '');
+  const full = c.length === 3 ? c.split('').map((x) => x + x).join('') : c;
+  const n = parseInt(full, 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
 
 export interface DualSkyBackdropProps {
   theme: ThemeMode;
@@ -48,9 +55,33 @@ uniform float uPartnerHour;
 uniform float uMyRain;
 uniform float uPartnerRain;
 uniform float uLight;
+uniform vec3 uThemeA;
+uniform vec3 uThemeB;
 
 float hash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+}
+
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+    mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
+}
+
+float fbm(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  for (int i = 0; i < 4; i++) {
+    v += a * noise(p);
+    p = p * 2.05 + vec2(1.7, 9.2);
+    a *= 0.5;
+  }
+  return v;
 }
 
 vec3 skyPalette(float hour, float y, float lightMode) {
@@ -92,6 +123,14 @@ void main() {
   vec3 leftSky = skyPalette(uMyHour, vUv.y, uLight);
   vec3 rightSky = skyPalette(uPartnerHour, vUv.y, uLight);
   vec3 col = mix(leftSky, rightSky, blend);
+
+  // Liquid Silk FBM Aurora Ribbons synced directly to active theme DNA
+  vec2 silkUv = vUv * vec2(2.6, 2.2);
+  float q = fbm(silkUv + vec2(uTime * 0.045, -uTime * 0.028));
+  float r = fbm(silkUv + q * 1.4 + vec2(-uTime * 0.032, uTime * 0.04));
+  float silk = smoothstep(0.32, 0.85, r);
+  vec3 silkCol = mix(uThemeA, uThemeB, clamp(q * 1.25, 0.0, 1.0));
+  col = mix(col, silkCol, silk * (uLight > 0.5 ? 0.24 : 0.34));
 
   // Delicate circular twinkling stars (never blocky grid squares)
   float leftNight = 1.0 - clamp(sin(((uMyHour / 24.0) - 0.25) * 6.28318) * 1.6, 0.0, 1.0);
@@ -192,6 +231,8 @@ export const DualSkyBackdrop: React.FC<DualSkyBackdropProps> = ({
     const uMyRain = gl.getUniformLocation(prog, 'uMyRain');
     const uPartnerRain = gl.getUniformLocation(prog, 'uPartnerRain');
     const uLight = gl.getUniformLocation(prog, 'uLight');
+    const uThemeA = gl.getUniformLocation(prog, 'uThemeA');
+    const uThemeB = gl.getUniformLocation(prog, 'uThemeB');
 
     const resize = () => {
       // Balance silky circular stars with fast GPU fill-rate on mobile & desktop
@@ -225,6 +266,11 @@ export const DualSkyBackdrop: React.FC<DualSkyBackdropProps> = ({
       gl.uniform1f(uMyRain, s.myRainy ? 1 : 0);
       gl.uniform1f(uPartnerRain, s.partnerRainy ? 1 : 0);
       gl.uniform1f(uLight, isLightTheme(s.theme) ? 1 : 0);
+      const tm = getThemeMeta(s.theme);
+      const cA = hexToRgb01(tm.accentPrimary);
+      const cB = hexToRgb01(tm.accentSecondary);
+      gl.uniform3f(uThemeA, cA[0], cA[1], cA[2]);
+      gl.uniform3f(uThemeB, cB[0], cB[1], cB[2]);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       raf = requestAnimationFrame(frame);
     };

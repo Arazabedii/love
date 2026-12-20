@@ -64,15 +64,43 @@ const HolographicCoupon: React.FC<{
     c.height = h * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+    // Luxury brushed metallic holographic foil
     const g = ctx.createLinearGradient(0, 0, w, h);
-    g.addColorStop(0, '#f472b6');
-    g.addColorStop(0.5, '#a855f7');
-    g.addColorStop(1, '#6366f1');
+    g.addColorStop(0, '#c89b7b');
+    g.addColorStop(0.28, '#f4d9c6');
+    g.addColorStop(0.52, '#d86c93');
+    g.addColorStop(0.76, '#9b72f2');
+    g.addColorStop(1, '#e6b980');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
 
-    ctx.fillStyle = 'rgba(255,255,255,0.92)';
-    ctx.font = '600 13px "Plus Jakarta Sans", Vazirmatn, sans-serif';
+    // Subtle diagonal specular foil sheen bands
+    ctx.save();
+    ctx.globalAlpha = 0.16;
+    ctx.fillStyle = '#ffffff';
+    for (let x = -h; x < w + h; x += 38) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x + 14, 0);
+      ctx.lineTo(x - h * 0.4 + 14, h);
+      ctx.lineTo(x - h * 0.4, h);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Fine metallic dust shimmer
+    for (let i = 0; i < 42; i++) {
+      const sx = ((i * 73) % w);
+      const sy = ((i * 41) % h);
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.45)' : 'rgba(255,244,214,0.32)';
+      ctx.beginPath();
+      ctx.arc(sx, sy, (i % 3) * 0.55 + 0.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = 'rgba(24,18,24,0.88)';
+    ctx.font = '700 13px "Plus Jakarta Sans", Vazirmatn, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(t.together.scratchHint, w / 2, h / 2 + 4);
   }, [revealed, t.together.scratchHint]);

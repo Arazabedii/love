@@ -21,10 +21,12 @@ import {
 } from 'lucide-react';
 import { useLove } from '../context/LoveContext';
 import { generateLetterReplyIdea, translateText } from '../services/gemini';
+import { playSoftChime } from '../services/audio';
 import { haversineKm } from '../services/location';
 import { formatGregorianDate } from '../utils/dates';
 import type { Envelope } from '../types';
 import { SPATIAL_EASE, TiltGlassCard } from './GlassUI';
+import { emitSpark } from './MotionPrimitives';
 import { MotionSticker } from './MotionStickers';
 import { groupByGregorianDate, partitionByRecent7Days, RecentArchiveBar } from './RecentArchiveBar';
 
@@ -58,6 +60,7 @@ export const LettersView: React.FC = () => {
   const [editTitle, setEditTitle] = useState('');
   const [editBody, setEditBody] = useState('');
   const [editUnlockDate, setEditUnlockDate] = useState('');
+  const [sealedOpenIds, setSealedOpenIds] = useState<Record<string, boolean>>({});
   const [showTrans, setShowTrans] = useState<Record<string, boolean>>({});
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [replyIdea, setReplyIdea] = useState<string | null>(null);
@@ -149,7 +152,6 @@ export const LettersView: React.FC = () => {
   const handleOpen = (env: Envelope) => {
     if (lockInfo(env).locked) return;
     setSelectedLetterId(env.id);
-    if (env.recipientUid === user.uid) markEnvelopeRead(env.id);
   };
 
   const handleTranslate = async (env: Envelope) => {
@@ -452,6 +454,36 @@ export const LettersView: React.FC = () => {
                       </button>
                     </div>
                   </div>
+                ) : selected.recipientUid === user.uid && !selected.readAt && !sealedOpenIds[selected.id] ? (
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.94 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    className="my-4 flex flex-col items-center justify-center rounded-3xl border border-rosefx/25 bg-[radial-gradient(circle_at_50%_30%,rgb(var(--c-rose)/0.14),transparent_70%)] px-6 py-12 text-center"
+                  >
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-rosefx">
+                      {lang === 'fa' ? 'مهر مومی دست‌ساز' : 'Sealed for You'}
+                    </p>
+                    <h2 className="mt-2 font-display text-2xl font-semibold text-ink sm:text-3xl">
+                      {selected.title}
+                    </h2>
+                    <motion.button
+                      type="button"
+                      whileHover={{ scale: 1.09, rotate: 4 }}
+                      whileTap={{ scale: 0.92 }}
+                      onClick={(e) => {
+                        emitSpark(e.clientX, e.clientY);
+                        playSoftChime();
+                        setSealedOpenIds((prev) => ({ ...prev, [selected.id]: true }));
+                        markEnvelopeRead(selected.id);
+                      }}
+                      className="mt-7 flex h-24 w-24 items-center justify-center rounded-full border-2 border-amber-200/45 bg-gradient-to-br from-rosefx via-[#9d174d] to-[#581c87] text-amber-100 shadow-[0_12px_36px_rgb(var(--c-rose)/0.45)] ring-4 ring-rosefx/15"
+                    >
+                      <Heart className="h-9 w-9 fill-amber-100/90" />
+                    </motion.button>
+                    <p className="mt-4 text-xs text-muted">
+                      {lang === 'fa' ? 'برای شکستن مهر مومی و خواندن نامه لمس کن' : 'Tap the wax seal to break & unfold'}
+                    </p>
+                  </motion.div>
                 ) : (
                   <>
                     <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-rosefx">

@@ -1,8 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
+import createGlobe from 'cobe';
 import { Globe, MapPin } from 'lucide-react';
 import { useLove } from '../context/LoveContext';
-import { isLightTheme } from '../data/themes';
+import { getThemeMeta, isLightTheme } from '../data/themes';
 import { formatDistance, haversineKm } from '../services/location';
+
+function hexToRgb01(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '');
+  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+  const n = parseInt(full, 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
 
 function formatClock(tz?: string): string {
   const now = new Date();
@@ -22,6 +30,7 @@ export const LiveBridgeCard: React.FC = () => {
   const { lang, t, theme, user, partner, space, weather } = useLove();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [tick, setTick] = useState(0);
+  const [globeFallback, setGlobeFallback] = useState(false);
 
   useEffect(() => {
     const id = window.setInterval(() => setTick((n) => n + 1), 30000);
@@ -37,6 +46,17 @@ export const LiveBridgeCard: React.FC = () => {
   const partnerTz = partnerPres?.timezone;
   const myTemp = typeof myPres?.temperatureC === 'number' ? myPres.temperatureC : weather?.temperatureC;
   const partnerTemp = partnerPres?.temperatureC;
+
+  const myLat = typeof myPres?.lat === 'number' ? myPres.lat : space?.config.weatherLocation.lat ?? 41.0082;
+  const myLng = typeof myPres?.lng === 'number' ? myPres.lng : space?.config.weatherLocation.lng ?? 28.9784;
+  const pLat =
+    partnerPres?.shareLocation && typeof partnerPres.lat === 'number'
+      ? partnerPres.lat
+      : 45.4642;
+  const pLng =
+    partnerPres?.shareLocation && typeof partnerPres.lng === 'number'
+      ? partnerPres.lng
+      : 9.19;
 
   const distanceText =
     typeof myPres?.lat === 'number' &&
@@ -54,123 +74,83 @@ export const LiveBridgeCard: React.FC = () => {
       : null;
 
   useEffect(() => {
+    if (globeFallback) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
 
-    const size = 92;
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-    canvas.width = size * dpr;
-    canvas.height = size * dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const tm = getThemeMeta(theme);
+    const light = isLightTheme(theme);
+    const markerRgb = hexToRgb01(tm.accentPrimary);
+    const secRgb = hexToRgb01(tm.accentSecondary);
+    const glowRgb = hexToRgb01(light ? tm.gemA : tm.accentSecondary);
+    const baseRgb: [number, number, number] = light
+      ? [0.94, 0.91, 0.88]
+      : [0.16, 0.14, 0.24];
 
-    let raf = 0;
-    let last = 0;
-    let disposed = false;
-    let inView = true;
+    // Start rotated smoothly near Europe / Middle East midpoint
+    const midLng = (myLng + pLng) / 2;
+    const midLat = (myLat + pLat) / 2;
+    let phi = (-midLng * Math.PI) / 180 + Math.PI * 0.5;
+    const theta = Math.max(0.15, Math.min(0.85, (midLat * Math.PI) / 180 * 0.65));
+    let globe: ReturnType<typeof createGlobe> | null = null;
+    let rafId = 0;
 
-    const draw = (now: number) => {
-      if (disposed || !inView || document.hidden) {
-        raf = 0;
-        return;
-      }
-      if (now - last < 45) {
-        raf = requestAnimationFrame(draw);
-        return;
-      }
-      last = now;
-      const tSec = now * 0.001;
-      const light = isLightTheme(theme);
-
-      ctx.clearRect(0, 0, size, size);
-      const cx = size / 2;
-      const cy = size / 2;
-      const r = 34;
-
-      // Ambient glow
-      const bg = ctx.createRadialGradient(cx, cy, 4, cx, cy, r + 10);
-      bg.addColorStop(0, light ? 'rgba(217,72,115,0.14)' : 'rgba(232,106,141,0.22)');
-      bg.addColorStop(1, 'transparent');
-      ctx.fillStyle = bg;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r + 10, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Wireframe sphere
-      ctx.strokeStyle = light ? 'rgba(20,21,34,0.22)' : 'rgba(255,240,234,0.22)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.stroke();
-
-      // Rotating meridians
-      for (let i = 0; i < 3; i++) {
-        const ang = (tSec * 0.28 + (i * Math.PI) / 3) % Math.PI;
-        const rx = Math.abs(Math.cos(ang)) * r;
-        ctx.beginPath();
-        ctx.ellipse(cx, cy, Math.max(2, rx), r, 0, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      // Equator + latitude
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, r, r * 0.34, 0, 0, Math.PI * 2);
-      ctx.stroke();
-
-      // Pulsing geodesic bridge arc between the two city pins
-      const p1 = { x: cx - 18, y: cy - 10 };
-      const p2 = { x: cx + 19, y: cy - 4 };
-      const cpx = cx;
-      const cpy = cy - 34;
-      ctx.strokeStyle = light ? '#d94873' : '#f4a2b8';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(p1.x, p1.y);
-      ctx.quadraticCurveTo(cpx, cpy, p2.x, p2.y);
-      ctx.stroke();
-
-      // Traveling star dot along arc
-      const u = (tSec * 0.48) % 1;
-      const inv = 1 - u;
-      const sx = inv * inv * p1.x + 2 * inv * u * cpx + u * u * p2.x;
-      const sy = inv * inv * p1.y + 2 * inv * u * cpy + u * u * p2.y;
-      ctx.fillStyle = light ? '#7451d8' : '#fde68a';
-      ctx.beginPath();
-      ctx.arc(sx, sy, 2.7, 0, Math.PI * 2);
-      ctx.fill();
-
-      // City pins
-      [p1, p2].forEach((p, idx) => {
-        ctx.fillStyle = idx === 0 ? '#e86a8d' : '#8a6be8';
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2);
-        ctx.fill();
+    // Capture original container so we can unwrap cobe v2's injected wrapper div cleanly
+    const hostEl = canvas.parentElement;
+    try {
+      const size = 96;
+      globe = createGlobe(canvas, {
+        devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+        width: size * 2,
+        height: size * 2,
+        phi,
+        theta,
+        dark: light ? 0.08 : 0.92,
+        diffuse: light ? 1.55 : 1.3,
+        mapSamples: 12000,
+        mapBrightness: light ? 3.6 : 6.8,
+        baseColor: baseRgb,
+        markerColor: markerRgb,
+        glowColor: glowRgb,
+        opacity: light ? 0.96 : 0.98,
+        markerElevation: 0.035,
+        arcColor: markerRgb,
+        arcWidth: 0.65,
+        arcHeight: 0.28,
+        markers: [
+          { location: [myLat, myLng], size: 0.09, color: markerRgb },
+          { location: [pLat, pLng], size: 0.09, color: secRgb }
+        ],
+        arcs: [
+          { from: [myLat, myLng], to: [pLat, pLng], color: markerRgb }
+        ]
       });
 
-      raf = requestAnimationFrame(draw);
-    };
-
-    const io =
-      typeof IntersectionObserver !== 'undefined'
-        ? new IntersectionObserver((entries) => {
-            inView = entries.some((e) => e.isIntersecting);
-            if (inView && !raf && !disposed) raf = requestAnimationFrame(draw);
-          })
-        : null;
-    io?.observe(canvas);
-    const onVis = () => {
-      if (!document.hidden && !raf && !disposed) raf = requestAnimationFrame(draw);
-    };
-    document.addEventListener('visibilitychange', onVis);
-    raf = requestAnimationFrame(draw);
+      const tickFrame = () => {
+        phi += 0.0045;
+        globe?.update({ phi });
+        rafId = window.requestAnimationFrame(tickFrame);
+      };
+      rafId = window.requestAnimationFrame(tickFrame);
+    } catch {
+      setGlobeFallback(true);
+    }
 
     return () => {
-      disposed = true;
-      cancelAnimationFrame(raf);
-      io?.disconnect();
-      document.removeEventListener('visibilitychange', onVis);
+      if (rafId) window.cancelAnimationFrame(rafId);
+      try {
+        globe?.destroy();
+      } catch {
+        // ignore
+      }
+      // Unwrap cobe v2's injected relative div so repeated theme switches never nest wrappers
+      const wrapper = canvas.parentElement;
+      if (hostEl && wrapper && wrapper !== hostEl && wrapper.parentElement === hostEl) {
+        hostEl.insertBefore(canvas, wrapper);
+        wrapper.remove();
+      }
     };
-  }, [theme]);
+  }, [theme, myLat, myLng, pLat, pLng, globeFallback]);
 
   if (!user || !space) return null;
   void tick;
@@ -194,10 +174,24 @@ export const LiveBridgeCard: React.FC = () => {
         </p>
       </div>
 
-      {/* Mini 3D Wireframe Globe Bridge */}
+      {/* Real 3D WebGL Earth Globe (cobe — 12k samples, live partner GPS markers) */}
       <div className="flex flex-col items-center justify-center">
-        <canvas ref={canvasRef} className="h-[92px] w-[92px]" aria-hidden="true" />
-        <span className="-mt-1 inline-flex items-center gap-1 rounded-full bg-rosefx/15 px-2 py-0.5 text-[10px] font-semibold text-rosefx">
+        {globeFallback ? (
+          <div className="flex h-[96px] w-[96px] items-center justify-center rounded-full border border-rosefx/30 bg-rosefx/10">
+            <Globe className="h-9 w-9 text-rosefx" />
+          </div>
+        ) : (
+          <div className="relative mx-auto h-[96px] w-[96px] shrink-0">
+            <canvas
+              ref={canvasRef}
+              width={192}
+              height={192}
+              className="block h-[96px] w-[96px] select-none"
+              aria-label="Live 3D Earth Globe"
+            />
+          </div>
+        )}
+        <span className="-mt-0.5 inline-flex items-center gap-1 rounded-full bg-rosefx/15 px-2.5 py-0.5 text-[10px] font-semibold text-rosefx">
           {distanceText ? <MapPin className="h-2.5 w-2.5" /> : <Globe className="h-2.5 w-2.5" />}
           <span>{distanceText || t.halo.bridgeLive}</span>
         </span>
