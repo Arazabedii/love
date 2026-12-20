@@ -77,42 +77,47 @@ vec3 skyPalette(float hour, float y, float lightMode) {
 }
 
 float rainStreaks(vec2 uv, float t) {
-  vec2 st = uv * vec2(26.0, 6.0);
-  st.x += st.y * 0.22;
+  vec2 st = uv * vec2(52.0, 9.0);
+  st.x += st.y * 0.25;
   vec2 id = floor(st);
   vec2 f = fract(st);
   float n = hash(id);
-  float y = fract(f.y + t * (1.2 + n * 0.8) + n);
-  float line = smoothstep(0.06, 0.0, abs(f.x - 0.5)) * smoothstep(0.45, 0.0, y);
-  return line * step(0.62, n);
+  float y = fract(f.y + t * (1.1 + n * 0.7) + n);
+  float line = smoothstep(0.022, 0.0, abs(f.x - 0.5)) * smoothstep(0.42, 0.0, y) * smoothstep(0.0, 0.06, y);
+  return line * step(0.74, n);
 }
 
 void main() {
-  float blend = smoothstep(0.12, 0.88, vUv.x + sin(vUv.y * 3.0 + uTime * 0.18) * 0.06);
+  float blend = smoothstep(0.10, 0.90, vUv.x + sin(vUv.y * 3.0 + uTime * 0.16) * 0.05);
   vec3 leftSky = skyPalette(uMyHour, vUv.y, uLight);
   vec3 rightSky = skyPalette(uPartnerHour, vUv.y, uLight);
   vec3 col = mix(leftSky, rightSky, blend);
 
-  // Subtle star shimmer on night sides
+  // Delicate circular twinkling stars (never blocky grid squares)
   float leftNight = 1.0 - clamp(sin(((uMyHour / 24.0) - 0.25) * 6.28318) * 1.6, 0.0, 1.0);
   float rightNight = 1.0 - clamp(sin(((uPartnerHour / 24.0) - 0.25) * 6.28318) * 1.6, 0.0, 1.0);
   float nightAmt = mix(leftNight, rightNight, blend) * (1.0 - uLight);
-  if (nightAmt > 0.15) {
-    vec2 starGrid = floor(vUv * vec2(78.0, 44.0));
-    float s = hash(starGrid);
-    if (s > 0.976) {
-      float twinkle = 0.5 + 0.5 * sin(uTime * (1.4 + s * 2.0) + s * 50.0);
-      col += vec3(0.95, 0.90, 1.0) * twinkle * nightAmt * 0.35;
+  if (nightAmt > 0.12) {
+    vec2 starUv = vUv * vec2(36.0, 20.0);
+    vec2 starId = floor(starUv);
+    vec2 starF = fract(starUv) - 0.5;
+    float s = hash(starId);
+    if (s > 0.90) {
+      vec2 jitter = vec2(hash(starId + 3.1) - 0.5, hash(starId + 7.4) - 0.5) * 0.55;
+      float d = length(starF - jitter);
+      float dotGlow = smoothstep(0.11, 0.0, d);
+      float twinkle = 0.45 + 0.55 * sin(uTime * (1.2 + s * 2.2) + s * 60.0);
+      col += vec3(0.98, 0.93, 1.0) * dotGlow * twinkle * nightAmt * 0.55;
     }
   }
 
-  // Soft horizon rain shimmer per partner sky
+  // Ultra-subtle atmospheric rain shimmer per partner sky
   float rainAmt = mix(uMyRain, uPartnerRain, blend);
   if (rainAmt > 0.1) {
-    col += vec3(0.76, 0.86, 1.0) * rainStreaks(vUv, uTime) * rainAmt * (uLight > 0.5 ? 0.14 : 0.20);
+    col += vec3(0.78, 0.87, 1.0) * rainStreaks(vUv, uTime) * rainAmt * (uLight > 0.5 ? 0.10 : 0.15);
   }
 
-  float alpha = uLight > 0.5 ? 0.34 : 0.52;
+  float alpha = uLight > 0.5 ? 0.30 : 0.48;
   gl_FragColor = vec4(col, alpha);
 }
 `;
@@ -189,10 +194,10 @@ export const DualSkyBackdrop: React.FC<DualSkyBackdropProps> = ({
     const uLight = gl.getUniformLocation(prog, 'uLight');
 
     const resize = () => {
-      // DPR capped strictly at 0.75-1.0 for ultra-fast GPU fill-rate on mobile & desktop
-      const scale = Math.min(window.innerWidth < 768 ? 0.55 : 0.7, 1.0);
-      canvas.width = Math.max(240, Math.floor(window.innerWidth * scale));
-      canvas.height = Math.max(160, Math.floor(window.innerHeight * scale));
+      // Balance silky circular stars with fast GPU fill-rate on mobile & desktop
+      const scale = Math.min(window.devicePixelRatio || 1, window.innerWidth < 768 ? 0.85 : 1.0);
+      canvas.width = Math.max(360, Math.floor(window.innerWidth * scale));
+      canvas.height = Math.max(240, Math.floor(window.innerHeight * scale));
       gl.viewport(0, 0, canvas.width, canvas.height);
     };
     resize();

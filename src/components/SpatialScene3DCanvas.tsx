@@ -672,7 +672,7 @@ const SpatialScene3DCanvas: React.FC<SpatialScene3DProps> = ({
     root.add(waveRing);
 
     // Custom GLSL Iridescent Fresnel Liquid-Glass Halo Aura reacting to pulse & audio
-    const fresnelGeo = new THREE.IcosahedronGeometry(1.56, 3);
+    const fresnelGeo = new THREE.SphereGeometry(1.58, 48, 36);
     const fresnelMat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
@@ -684,7 +684,7 @@ const SpatialScene3DCanvas: React.FC<SpatialScene3DProps> = ({
         uColorA: { value: tmpColor.clone() },
         uColorB: { value: tmpColor2.clone() },
         uColorC: { value: tmpGemB.clone() },
-        uAlpha: { value: startTheme.isLight ? 0.22 : 0.34 }
+        uAlpha: { value: startTheme.isLight ? 0.16 : 0.24 }
       },
       vertexShader: `
         uniform float uTime;
@@ -693,7 +693,7 @@ const SpatialScene3DCanvas: React.FC<SpatialScene3DProps> = ({
         varying vec3 vNormal;
         varying vec3 vViewPos;
         void main() {
-          float ripple = sin(position.x * 3.2 + uTime * 1.4) * cos(position.y * 3.2 - uTime * 1.1) * (0.025 + uPulse * 0.075 + uAudio * 0.09);
+          float ripple = sin(position.x * 3.0 + uTime * 1.2) * cos(position.y * 3.0 - uTime * 1.0) * (0.018 + uPulse * 0.055 + uAudio * 0.07);
           vec3 displaced = position + normal * ripple;
           vec4 mvPos = modelViewMatrix * vec4(displaced, 1.0);
           vNormal = normalize(normalMatrix * normal);
@@ -713,12 +713,12 @@ const SpatialScene3DCanvas: React.FC<SpatialScene3DProps> = ({
         varying vec3 vViewPos;
         void main() {
           vec3 viewDir = normalize(vViewPos);
-          float fresnel = pow(1.0 - max(0.0, abs(dot(viewDir, vNormal))), 2.65);
-          float shift = 0.5 + 0.5 * sin(uTime * 0.75 + vNormal.x * 2.5 + vNormal.y * 2.0);
+          float fresnel = pow(1.0 - max(0.0, abs(dot(viewDir, vNormal))), 3.35);
+          float shift = 0.5 + 0.5 * sin(uTime * 0.65 + vNormal.x * 2.2 + vNormal.y * 1.8);
           vec3 col = mix(uColorA, uColorB, shift);
           col = mix(col, uColorC, fresnel * 0.45);
-          float intensity = fresnel * (uAlpha + uPulse * 0.28 + uAudio * 0.32);
-          gl_FragColor = vec4(col, clamp(intensity, 0.0, 0.72));
+          float intensity = fresnel * (uAlpha + uPulse * 0.22 + uAudio * 0.28);
+          gl_FragColor = vec4(col, clamp(intensity, 0.0, 0.58));
         }
       `
     });
@@ -817,7 +817,7 @@ const SpatialScene3DCanvas: React.FC<SpatialScene3DProps> = ({
       fresnelMat.uniforms.uColorA.value.lerp(tmpColor, 0.05);
       fresnelMat.uniforms.uColorB.value.lerp(tmpColor2, 0.05);
       fresnelMat.uniforms.uColorC.value.lerp(tmpGemB, 0.05);
-      fresnelMat.uniforms.uAlpha.value = isLight ? 0.20 : 0.32;
+      fresnelMat.uniforms.uAlpha.value = isLight ? 0.16 : 0.24;
       fresnelMat.blending = isLight ? THREE.NormalBlending : THREE.AdditiveBlending;
       fresnelShell.scale.setScalar(1 + heartbeat * 0.03 + s.pulseEnergy * 0.08 + s.audioLevel * 0.14);
 
