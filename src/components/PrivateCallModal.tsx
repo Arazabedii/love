@@ -134,7 +134,7 @@ export const PrivateCallModal: React.FC = () => {
       {/* Video Stage */}
       {inCall && mode === 'video' && (
         <div className="relative mb-5 aspect-video w-full overflow-hidden rounded-3xl bg-black/70">
-          <video ref={remoteVideoRef} autoPlay playsInline className="h-full w-full object-cover" />
+          <video ref={remoteVideoRef} autoPlay playsInline muted={spatialOn} className="h-full w-full object-cover" />
           <video
             ref={localVideoRef}
             autoPlay
@@ -145,8 +145,8 @@ export const PrivateCallModal: React.FC = () => {
         </div>
       )}
 
-      {/* Hidden audio element fallback */}
-      <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
+      {/* Hidden audio element fallback — muted while Web Audio HRTF Panner handles audio to prevent echo */}
+      <audio ref={remoteAudioRef} autoPlay playsInline muted={spatialOn} className="hidden" />
 
       {/* Center Avatar & Live Audio Glow Ring */}
       {(!inCall || mode === 'audio') && (

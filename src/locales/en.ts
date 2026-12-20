@@ -90,7 +90,7 @@ const en = {
     nextMilestone: '{days} days to Day {target}',
     sendPulse: 'Send Heartbeat',
     pulseSent: 'Heartbeat pulse sent to {name}',
-    holdHands: 'Hold Hands 3D',
+    holdHands: 'Sky Lanterns',
     moodHeading: 'Your Live Mood',
     partnerMood: '{name} feels {mood}',
     energy: 'Energy',

@@ -1,11 +1,13 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { Sparkles } from 'lucide-react';
 import { LoveProvider, useLove } from './context/LoveContext';
 import { AuroraBackdrop, SPATIAL_EASE } from './components/GlassUI';
 import { ClickSparkLayer } from './components/MotionPrimitives';
 import { PrivacyLockOverlay } from './components/PrivacyLockOverlay';
 import { AppShell } from './components/AppShell';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { OfflineBanner } from './components/OfflineBanner';
+import { ToastStack } from './components/ToastStack';
 import type { NavTab } from './types';
 
 const loadAuthView = () => import('./components/AuthView').then((m) => ({ default: m.AuthView }));
@@ -30,8 +32,8 @@ const MomentsView = lazy(loadMomentsView);
 const TogetherView = lazy(loadTogetherView);
 const DashboardView = lazy(loadDashboardView);
 
-const HoldHandsModal = lazy(() =>
-  import('./components/HoldHandsModal').then((m) => ({ default: m.HoldHandsModal }))
+const SkyLanternsModal = lazy(() =>
+  import('./components/SkyLanternsModal').then((m) => ({ default: m.SkyLanternsModal }))
 );
 const HaloCanvasModal = lazy(() =>
   import('./components/HaloCanvasModal').then((m) => ({ default: m.HaloCanvasModal }))
@@ -92,7 +94,7 @@ const MinimalLoader: React.FC = () => (
 );
 
 const LoveRouter: React.FC = () => {
-  const { authReady, user, partner, space, theme, weather, activeTab, activeModal, toast } = useLove();
+  const { authReady, user, partner, space, theme, weather, activeTab, activeModal, toasts, dismissToast } = useLove();
   const [skyReady, setSkyReady] = useState(false);
 
   useEffect(() => {
@@ -128,7 +130,19 @@ const LoveRouter: React.FC = () => {
         </Suspense>
       )}
       <ClickSparkLayer />
+      <OfflineBanner />
       <PrivacyLockOverlay />
+
+      {/* Subtle SVG Liquid Glass Refraction Lens filter (Chromium desktop progressive enhancement) */}
+      <svg aria-hidden="true" width="0" height="0" className="pointer-events-none fixed">
+        <defs>
+          <filter id="halo-liquid-lens" x="0%" y="0%" width="100%" height="100%">
+            <feTurbulence type="fractalNoise" baseFrequency="0.012 0.018" numOctaves="2" seed="7" result="noise" />
+            <feGaussianBlur in="noise" stdDeviation="2.4" result="smooth" />
+            <feDisplacementMap in="SourceGraphic" in2="smooth" scale="6" xChannelSelector="R" yChannelSelector="G" />
+          </filter>
+        </defs>
+      </svg>
 
       {!authReady ? (
         <div className="relative z-10 flex min-h-[100dvh] items-center justify-center">
@@ -175,7 +189,7 @@ const LoveRouter: React.FC = () => {
 
       <Suspense fallback={null}>
         <AnimatePresence>
-          {activeModal === 'holdHands' && <HoldHandsModal key="holdHands" />}
+          {activeModal === 'skyLanterns' && <SkyLanternsModal key="skyLanterns" />}
           {activeModal === 'canvas' && <HaloCanvasModal key="canvas" />}
           {activeModal === 'dualMoment' && <DualMomentModal key="dualMoment" />}
           {activeModal === 'memoryReel' && <MemoryReelModal key="memoryReel" />}
@@ -192,20 +206,7 @@ const LoveRouter: React.FC = () => {
         </AnimatePresence>
       </Suspense>
 
-      <AnimatePresence>
-        {toast && (
-          <motion.div
-            initial={{ opacity: 0, y: 18, scale: 0.92 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 10, scale: 0.95 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-            className="no-print fixed bottom-24 start-1/2 z-[60] inline-flex -translate-x-1/2 items-center gap-2 rounded-full glass-strong px-5 py-2.5 text-xs font-semibold text-ink shadow-glow rtl:translate-x-1/2 lg:bottom-6"
-          >
-            <Sparkles className="h-3.5 w-3.5 shrink-0 text-rosefx" />
-            <span>{toast}</span>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </div>
     </MotionConfig>
   );
@@ -213,8 +214,10 @@ const LoveRouter: React.FC = () => {
 
 export default function App() {
   return (
-    <LoveProvider>
-      <LoveRouter />
-    </LoveProvider>
+    <ErrorBoundary>
+      <LoveProvider>
+        <LoveRouter />
+      </LoveProvider>
+    </ErrorBoundary>
   );
 }

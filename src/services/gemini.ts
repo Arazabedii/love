@@ -177,10 +177,10 @@ export async function testLiveGemini(): Promise<{ ok: boolean; model?: string; e
   for (const model of orderModels(getPreferredModels(), cachedDirectModel)) {
     try {
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
           body: JSON.stringify({
             contents: [{ role: 'user', parts: [{ text: 'Return ONLY JSON: {"ok":true}' }] }],
             generationConfig: { responseMimeType: 'application/json' }
@@ -278,10 +278,10 @@ async function generateJsonWithDirectKey<T>(
   for (const model of orderModels(getPreferredModels(), cachedDirectModel)) {
     try {
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
           body: JSON.stringify({
             contents: [{ role: 'user', parts }],
             generationConfig: {
@@ -1158,10 +1158,10 @@ export async function askLoveCompanionAdvanced(
               payload.tools = [{ google_search: {} }];
             }
             const res = await fetch(
-              `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
+              `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
               {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
                 body: JSON.stringify(payload)
               }
             );

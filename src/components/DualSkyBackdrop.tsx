@@ -278,12 +278,24 @@ export const DualSkyBackdrop: React.FC<DualSkyBackdropProps> = ({
     const onVis = () => {
       if (!document.hidden && !raf && !disposed) raf = requestAnimationFrame(frame);
     };
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      cancelAnimationFrame(raf);
+      raf = 0;
+    };
+    const onContextRestored = () => {
+      if (!raf && !disposed) raf = requestAnimationFrame(frame);
+    };
+    canvas.addEventListener('webglcontextlost', onContextLost, false);
+    canvas.addEventListener('webglcontextrestored', onContextRestored, false);
     document.addEventListener('visibilitychange', onVis);
     raf = requestAnimationFrame(frame);
 
     return () => {
       disposed = true;
       cancelAnimationFrame(raf);
+      canvas.removeEventListener('webglcontextlost', onContextLost, false);
+      canvas.removeEventListener('webglcontextrestored', onContextRestored, false);
       window.removeEventListener('resize', resize);
       document.removeEventListener('visibilitychange', onVis);
       gl.deleteBuffer(buf);

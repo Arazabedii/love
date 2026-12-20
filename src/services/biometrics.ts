@@ -42,10 +42,11 @@ export async function enableBiometricLock(userId: string, displayName: string): 
   try {
     const challenge = crypto.getRandomValues(new Uint8Array(32));
     const userBytes = new TextEncoder().encode(userId.slice(0, 48));
+    const rpId = typeof window !== 'undefined' && window.location.hostname ? window.location.hostname : undefined;
     const cred = (await navigator.credentials.create({
       publicKey: {
         challenge,
-        rp: { name: 'Halo — Where we stay close.' },
+        rp: rpId ? { name: 'Halo — Where we stay close.', id: rpId } : { name: 'Halo — Where we stay close.' },
         user: {
           id: userBytes,
           name: displayName || 'halo-user',

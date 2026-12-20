@@ -13,10 +13,8 @@ import {
   Mail,
   MapPin,
   Mic,
-  Pause,
   Pencil,
   Phone,
-  Play,
   Plus,
   Reply,
   Search,
@@ -45,6 +43,7 @@ import { AvatarOrb, SPATIAL_EASE } from './GlassUI';
 import { emitSpark } from './MotionPrimitives';
 import { CHAT_STICKERS, MotionSticker, STICKER_KEYS, type StickerKey } from './MotionStickers';
 import { partitionByRecent7Days, RecentArchiveBar } from './RecentArchiveBar';
+import { VoiceWaveformPlayer } from './VoiceWaveformPlayer';
 
 const QUICK_REACTIONS = ['❤️', '✨', '🥹', '🔥', '🫶'];
 
@@ -59,6 +58,9 @@ export const ChatView: React.FC = () => {
     sendChatMessage,
     editChatMessage,
     deleteChatMessage,
+    markChatMessagesRead,
+    loadOlderMessages,
+    hasOlderMessages,
     toggleMessageReaction,
     saveMessageTranslation,
     setTyping,
@@ -101,6 +103,8 @@ export const ChatView: React.FC = () => {
 
   // Audio playback
   const [playingMsgId, setPlayingMsgId] = useState<string | null>(null);
+  const [voiceProgress, setVoiceProgress] = useState<Record<string, number>>({});
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [voiceTranscripts, setVoiceTranscripts] = useState<
     Record<string, { transcript: string; translated?: string }>
   >({});
@@ -120,6 +124,11 @@ export const ChatView: React.FC = () => {
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [space?.messages.length]);
+
+  // Mark partner messages as read automatically when Chat is open (drives real read receipts & clears App Badge)
+  useEffect(() => {
+    markChatMessagesRead();
+  }, [space?.messages.length, markChatMessagesRead]);
 
   useEffect(() => {
     if (pendingChatDraft) {
@@ -254,9 +263,42 @@ export const ChatView: React.FC = () => {
     audioElRef.current?.pause();
     const audio = new Audio(m.mediaUrl);
     audioElRef.current = audio;
-    audio.onended = () => setPlayingMsgId(null);
+    audio.ontimeupdate = () => {
+      if (audio.duration && Number.isFinite(audio.duration)) {
+        setVoiceProgress((prev) => ({ ...prev, [m.id]: Math.min(1, audio.currentTime / audio.duration) }));
+      }
+    };
+    audio.onended = () => {
+      setPlayingMsgId(null);
+      setVoiceProgress((prev) => ({ ...prev, [m.id]: 0 }));
+    };
     setPlayingMsgId(m.id);
     void audio.play().catch(() => setPlayingMsgId(null));
+  };
+
+  const handleSeekVoice = (m: ChatMessage, ratio: number) => {
+    setVoiceProgress((prev) => ({ ...prev, [m.id]: ratio }));
+    if (playingMsgId === m.id && audioElRef.current && Number.isFinite(audioElRef.current.duration)) {
+      audioElRef.current.currentTime = audioElRef.current.duration * ratio;
+    } else if (m.mediaUrl) {
+      audioElRef.current?.pause();
+      const audio = new Audio(m.mediaUrl);
+      audioElRef.current = audio;
+      audio.onloadedmetadata = () => {
+        if (Number.isFinite(audio.duration)) audio.currentTime = audio.duration * ratio;
+      };
+      audio.ontimeupdate = () => {
+        if (audio.duration && Number.isFinite(audio.duration)) {
+          setVoiceProgress((prev) => ({ ...prev, [m.id]: Math.min(1, audio.currentTime / audio.duration) }));
+        }
+      };
+      audio.onended = () => {
+        setPlayingMsgId(null);
+        setVoiceProgress((prev) => ({ ...prev, [m.id]: 0 }));
+      };
+      setPlayingMsgId(m.id);
+      void audio.play().catch(() => setPlayingMsgId(null));
+    }
   };
 
   const handleTranscribeVoice = async (m: ChatMessage) => {
@@ -510,6 +552,30 @@ export const ChatView: React.FC = () => {
             layoutId="chat-archive-pill"
           />
         )}
+        {!searchQ.trim() && hasOlderMessages && space.messages.length >= 200 && (
+          <div className="flex justify-center pb-1">
+            <button
+              type="button"
+              disabled={loadingOlder}
+              onClick={async () => {
+                setLoadingOlder(true);
+                try {
+                  const n = await loadOlderMessages();
+                  if (n === 0) showToast(lang === 'fa' ? 'پیام قدیمی‌تری نیست' : 'No older messages');
+                } finally {
+                  setLoadingOlder(false);
+                }
+              }}
+              className="surface-chip rounded-full px-3.5 py-1 text-[11px] font-semibold text-muted hover:text-ink disabled:opacity-50"
+            >
+              {loadingOlder
+                ? '…'
+                : lang === 'fa'
+                ? 'بارگذاری پیام‌های قدیمی‌تر'
+                : 'Load older messages'}
+            </button>
+          </div>
+        )}
         {messages.length === 0 && (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
             <MotionSticker name="hug" size={76} />
@@ -610,30 +676,20 @@ export const ChatView: React.FC = () => {
                       {m.type === 'voice' && (
                         <div className="space-y-1.5">
                           <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => togglePlayVoice(m)}
-                              className="flex items-center gap-2.5 py-1"
-                            >
-                              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/20">
-                                {playingMsgId === m.id ? (
-                                  <Pause className="h-3.5 w-3.5" />
-                                ) : (
-                                  <Play className="h-3.5 w-3.5 ms-0.5" />
-                                )}
-                              </span>
-                              <span className="flex items-center gap-0.5 h-5">
-                                {[30, 65, 45, 90, 60, 40, 80, 50, 70, 35].map((h, idx) => (
-                                  <span key={idx} className="w-1 rounded-full bg-current opacity-80" style={{ height: `${h}%` }} />
-                                ))}
-                              </span>
-                              <span className="text-[11px] opacity-85">0:{String(m.audioDurationSec || 5).padStart(2, '0')}</span>
-                            </button>
+                            <VoiceWaveformPlayer
+                              id={m.id}
+                              playing={playingMsgId === m.id}
+                              progress={voiceProgress[m.id] || 0}
+                              durationSec={m.audioDurationSec || 5}
+                              mine={mine}
+                              onTogglePlay={() => togglePlayVoice(m)}
+                              onSeek={(r) => handleSeekVoice(m, r)}
+                            />
                             <button
                               type="button"
                               onClick={() => void handleTranscribeVoice(m)}
                               disabled={transcribingId === m.id}
-                              className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold transition hover:bg-white/25 disabled:opacity-50"
+                              className="shrink-0 rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold transition hover:bg-white/25 disabled:opacity-50"
                             >
                               {transcribingId === m.id ? '…' : 'Aa'}
                             </button>
@@ -721,7 +777,12 @@ export const ChatView: React.FC = () => {
 
                       <div className="mt-1 flex items-center justify-end gap-1.5 text-[10px] opacity-75">
                         <span>{formatGregorianTime(m.createdAt)}</span>
-                        {mine && <CheckCheck className="h-3 w-3" />}
+                        {mine &&
+                          (partner && (m.readBy || []).includes(partner.uid) ? (
+                            <CheckCheck className="h-3 w-3 text-sky-200" aria-label="Read" />
+                          ) : (
+                            <Check className="h-3 w-3" aria-label="Sent" />
+                          ))}
                       </div>
                     </div>
 

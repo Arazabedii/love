@@ -92,7 +92,7 @@ const tr: LocaleDict = {
     nextMilestone: '{target}. güne {days} gün',
     sendPulse: 'Kalp Atışı Gönder',
     pulseSent: '{name} için nabız gönderildi',
-    holdHands: 'El Ele 3D',
+    holdHands: 'Dilek Fenerleri',
     moodHeading: 'Canlı Modun',
     partnerMood: '{name} şu an {mood}',
     energy: 'Enerji',

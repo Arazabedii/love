@@ -92,7 +92,7 @@ const fa: LocaleDict = {
     nextMilestone: '{days} روز تا روز {target}',
     sendPulse: 'ارسال ضربان',
     pulseSent: 'نبض احساس برای {name} ارسال شد',
-    holdHands: 'دست در دست ۳D',
+    holdHands: 'فانوس آرزو',
     moodHeading: 'حال‌وهوای زنده تو',
     partnerMood: '{name} الان {mood} است',
     energy: 'انرژی',

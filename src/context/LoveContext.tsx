@@ -6,6 +6,7 @@ import {
   deleteCloudDoc,
   isFirebaseReady,
   loadLocalSpaceFallback,
+  loadOlderSpaceMessages,
   loadPrivateAiKey,
   observeAuthSession,
   persistLocalSpace,
@@ -20,7 +21,8 @@ import {
   updateUserProfileDetails
 } from '../services/firebase';
 import { getSavedGeminiKey, saveGeminiKey } from '../services/gemini';
-import { encryptMessageText, isE2eeEnabled } from '../services/e2ee';
+import { clearAllE2eePassphrases, encryptIfEnabled, encryptMessageText, isE2eeEnabled } from '../services/e2ee';
+import type { ToastItem } from '../components/ToastStack';
 import { getThemeMeta, VALID_SCENE_MODELS, VALID_THEMES } from '../data/themes';
 import { requestBrowserLocation } from '../services/location';
 import { emitSpark } from '../components/MotionPrimitives';
@@ -146,7 +148,12 @@ interface LoveContextValue {
   rainAmbientActive: boolean;
   setRainAmbientActive: (v: boolean) => void;
   toast: string | null;
+  toasts: ToastItem[];
+  dismissToast: (id: string) => void;
   showToast: (msg: string) => void;
+  markChatMessagesRead: () => void;
+  loadOlderMessages: () => Promise<number>;
+  hasOlderMessages: boolean;
 
   // Live actions
   sendChatMessage: (payload: Omit<ChatMessage, 'id' | 'senderUid' | 'reactions' | 'readBy' | 'createdAt'>) => void;
@@ -252,17 +259,31 @@ export const LoveProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [weather, setWeather] = useState<WeatherSnapshot | null>(null);
   const [demoRainPreview, setDemoRainPreview] = useState(false);
   const [rainAmbientActive, setRainAmbientActive] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
-  const toastTimer = useRef<number | null>(null);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [hasOlderMessages, setHasOlderMessages] = useState(true);
+  const toastTimers = useRef<Record<string, number>>({});
 
   const dir = LANG_META[lang].dir;
   const t = LOCALES[lang];
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    if (toastTimer.current) window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), 3200);
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((item) => item.id !== id));
+    if (toastTimers.current[id]) {
+      window.clearTimeout(toastTimers.current[id]);
+      delete toastTimers.current[id];
+    }
   }, []);
+
+  const showToast = useCallback((msg: string) => {
+    const id = `t-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    setToasts((prev) => [...prev.slice(-2), { id, message: msg }]);
+    toastTimers.current[id] = window.setTimeout(() => {
+      setToasts((prev) => prev.filter((item) => item.id !== id));
+      delete toastTimers.current[id];
+    }, 3400);
+  }, []);
+
+  const toast = toasts.length > 0 ? toasts[toasts.length - 1].message : null;
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -543,6 +564,30 @@ export const LoveProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [user, commitSpace]);
 
   const signOut = useCallback(async () => {
+    clearAllE2eePassphrases();
+    try {
+      const sensitivePrefixes = [
+        'halo_e2ee_pass_',
+        'halo_live_doc_',
+        'halo_ai_memory_',
+        'love_v2_space_',
+        'love_v2_gemini_api_key',
+        'halo_privacy_pin_hash',
+        'halo_privacy_pin_salt',
+        'halo_bio_cred_id'
+      ];
+      const toRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && sensitivePrefixes.some((p) => k.startsWith(p))) {
+          toRemove.push(k);
+        }
+      }
+      toRemove.forEach((k) => localStorage.removeItem(k));
+    } catch {
+      // ignore
+    }
+    window.dispatchEvent(new Event('halo-privacy-changed'));
     await signOutCurrent();
     setUser(null);
     setSpace(null);
@@ -640,12 +685,14 @@ export const LoveProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
 
       if (shouldEncrypt) {
-        void encryptMessageText(spaceId, payload.text).then(finalize);
+        void encryptMessageText(spaceId, payload.text)
+          .then(finalize)
+          .catch(() => showToast('🔐 Encryption failed — message was NOT sent unencrypted.'));
       } else {
         finalize(payload.text);
       }
     },
-    [user, commitSpace]
+    [user, commitSpace, showToast]
   );
 
   const editChatMessage = useCallback(
@@ -663,11 +710,47 @@ export const LoveProvider: React.FC<{ children: React.ReactNode }> = ({ children
           })
         }));
       };
-      if (isE2eeEnabled(spaceId)) void encryptMessageText(spaceId, text.trim()).then(apply);
-      else apply(text.trim());
+      if (isE2eeEnabled(spaceId)) {
+        void encryptMessageText(spaceId, text.trim())
+          .then(apply)
+          .catch(() => showToast('🔐 Encryption failed — edit was NOT saved unencrypted.'));
+      } else apply(text.trim());
     },
-    [user, commitSpace]
+    [user, commitSpace, showToast]
   );
+
+  const markChatMessagesRead = useCallback(() => {
+    if (!user?.spaceId || !space) return;
+    const unread = space.messages.filter(
+      (m) => m.senderUid !== user.uid && !(m.readBy || []).includes(user.uid)
+    );
+    if (unread.length === 0) return;
+    const unreadIds = new Set(unread.map((m) => m.id));
+    commitSpace((prev) => ({
+      ...prev,
+      messages: prev.messages.map((m) => {
+        if (!unreadIds.has(m.id)) return m;
+        const nextReadBy = Array.from(new Set([...(m.readBy || []), user.uid])).slice(0, 2);
+        const updated = { ...m, readBy: nextReadBy, updatedAt: Date.now() };
+        void syncCloudDoc(user.spaceId!, 'messages', m.id, { readBy: nextReadBy, updatedAt: updated.updatedAt });
+        return updated;
+      })
+    }));
+  }, [user, space, commitSpace]);
+
+  const loadOlderMessages = useCallback(async (): Promise<number> => {
+    if (!user?.spaceId || !space || space.messages.length === 0) return 0;
+    const oldestTs = Math.min(...space.messages.map((m) => m.createdAt || Date.now()));
+    const older = await loadOlderSpaceMessages(user.spaceId, oldestTs, 100);
+    if (older.length < 100) setHasOlderMessages(false);
+    if (older.length === 0) return 0;
+    commitSpace((prev) => {
+      const seen = new Set(prev.messages.map((m) => m.id));
+      const uniqueOlder = older.filter((m) => !seen.has(m.id));
+      return { ...prev, messages: [...uniqueOlder, ...prev.messages] };
+    });
+    return older.length;
+  }, [user?.spaceId, space, commitSpace]);
 
   const deleteChatMessage = useCallback(
     (id: string) => {
@@ -800,27 +883,36 @@ export const LoveProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const addEnvelope = useCallback(
     (env: Omit<Envelope, 'id' | 'authorUid' | 'recipientUid' | 'createdAt'>, shareInChat = true) => {
       if (!user?.spaceId || !partner) return;
-      const item: Envelope = {
-        ...env,
-        id: `env-${Date.now().toString(36)}`,
-        authorUid: user.uid,
-        recipientUid: partner.uid,
-        createdAt: Date.now()
+      const spaceId = user.spaceId;
+      const finalize = (safeBody: string) => {
+        const item: Envelope = {
+          ...env,
+          body: safeBody,
+          id: `env-${Date.now().toString(36)}`,
+          authorUid: user.uid,
+          recipientUid: partner.uid,
+          createdAt: Date.now()
+        };
+        commitSpace((prev) => ({ ...prev, envelopes: [item, ...prev.envelopes] }));
+        void syncCloudDoc(spaceId, 'envelopes', item.id, item as unknown as Record<string, unknown>);
+        if (shareInChat) {
+          sendChatMessage({
+            type: item.type === 'capsule' ? 'capsule' : 'letter',
+            text: env.body.slice(0, 140),
+            refId: item.id,
+            refTitle: item.title,
+            refSubtitle: item.subtitle || (item.unlockOnRain ? t.letters.lockedRain : item.unlockDate)
+          });
+        }
+        playSoftChime();
       };
-      commitSpace((prev) => ({ ...prev, envelopes: [item, ...prev.envelopes] }));
-      void syncCloudDoc(user.spaceId, 'envelopes', item.id, item as unknown as Record<string, unknown>);
-      if (shareInChat) {
-        sendChatMessage({
-          type: item.type === 'capsule' ? 'capsule' : 'letter',
-          text: item.body.slice(0, 140),
-          refId: item.id,
-          refTitle: item.title,
-          refSubtitle: item.subtitle || (item.unlockOnRain ? t.letters.lockedRain : item.unlockDate)
-        });
-      }
-      playSoftChime();
+      if (isE2eeEnabled(spaceId)) {
+        void encryptIfEnabled(spaceId, env.body)
+          .then(finalize)
+          .catch(() => showToast('🔐 Encryption failed — letter not saved unencrypted.'));
+      } else finalize(env.body);
     },
-    [user, partner, commitSpace, sendChatMessage, t.letters.lockedRain]
+    [user, partner, commitSpace, sendChatMessage, t.letters.lockedRain, showToast]
   );
 
   const markEnvelopeRead = useCallback(
@@ -842,27 +934,36 @@ export const LoveProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const addMemory = useCallback(
     (mem: Omit<Memory, 'id' | 'authorUid' | 'createdAt'>, shareInChat = true) => {
       if (!user?.spaceId) return;
-      const item: Memory = {
-        ...mem,
-        id: `mem-${Date.now().toString(36)}`,
-        authorUid: user.uid,
-        createdAt: Date.now()
+      const spaceId = user.spaceId;
+      const finalize = (safeStory: string) => {
+        const item: Memory = {
+          ...mem,
+          story: safeStory,
+          id: `mem-${Date.now().toString(36)}`,
+          authorUid: user.uid,
+          createdAt: Date.now()
+        };
+        commitSpace((prev) => ({ ...prev, memories: [item, ...prev.memories] }));
+        void syncCloudDoc(spaceId, 'memories', item.id, item as unknown as Record<string, unknown>);
+        if (shareInChat) {
+          sendChatMessage({
+            type: 'memory',
+            text: mem.story,
+            mediaUrl: item.imageUrl,
+            refId: item.id,
+            refTitle: item.title,
+            refSubtitle: item.place || item.dateIso
+          });
+        }
+        playSoftChime();
       };
-      commitSpace((prev) => ({ ...prev, memories: [item, ...prev.memories] }));
-      void syncCloudDoc(user.spaceId, 'memories', item.id, item as unknown as Record<string, unknown>);
-      if (shareInChat) {
-        sendChatMessage({
-          type: 'memory',
-          text: item.story,
-          mediaUrl: item.imageUrl,
-          refId: item.id,
-          refTitle: item.title,
-          refSubtitle: item.place || item.dateIso
-        });
-      }
-      playSoftChime();
+      if (isE2eeEnabled(spaceId)) {
+        void encryptIfEnabled(spaceId, mem.story)
+          .then(finalize)
+          .catch(() => showToast('🔐 Encryption failed — memory not saved unencrypted.'));
+      } else finalize(mem.story);
     },
-    [user, commitSpace, sendChatMessage]
+    [user, commitSpace, sendChatMessage, showToast]
   );
 
   const addWatchItem = useCallback(
@@ -1030,37 +1131,53 @@ export const LoveProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const addGratitudeNote = useCallback(
     (text: string) => {
       if (!user?.spaceId || !text.trim()) return;
-      const note: GratitudeNote = {
-        id: `gr-${Date.now().toString(36)}`,
-        authorUid: user.uid,
-        text: text.trim(),
-        openedCount: 0,
-        createdAt: Date.now()
+      const spaceId = user.spaceId;
+      const finalize = (safeText: string) => {
+        const note: GratitudeNote = {
+          id: `gr-${Date.now().toString(36)}`,
+          authorUid: user.uid,
+          text: safeText,
+          openedCount: 0,
+          createdAt: Date.now()
+        };
+        commitSpace((prev) => ({ ...prev, gratitudeJar: [note, ...prev.gratitudeJar] }));
+        void syncCloudDoc(spaceId, 'gratitudeJar', note.id, note as unknown as Record<string, unknown>);
+        playSoftChime();
       };
-      commitSpace((prev) => ({ ...prev, gratitudeJar: [note, ...prev.gratitudeJar] }));
-      void syncCloudDoc(user.spaceId, 'gratitudeJar', note.id, note as unknown as Record<string, unknown>);
-      playSoftChime();
+      if (isE2eeEnabled(spaceId)) {
+        void encryptIfEnabled(spaceId, text.trim())
+          .then(finalize)
+          .catch(() => showToast('🔐 Encryption failed — note not saved unencrypted.'));
+      } else finalize(text.trim());
     },
-    [user, commitSpace]
+    [user, commitSpace, showToast]
   );
 
   const sendSoftLanding = useCallback(
     (message: string, isReframed = false) => {
       if (!user?.spaceId || !partner || !message.trim()) return;
-      const item: SoftLandingMessage = {
-        id: `sl-${Date.now().toString(36)}`,
-        fromUid: user.uid,
-        toUid: partner.uid,
-        message: message.trim(),
-        isReframed,
-        createdAt: Date.now()
+      const spaceId = user.spaceId;
+      const finalize = (safeMsg: string) => {
+        const item: SoftLandingMessage = {
+          id: `sl-${Date.now().toString(36)}`,
+          fromUid: user.uid,
+          toUid: partner.uid,
+          message: safeMsg,
+          isReframed,
+          createdAt: Date.now()
+        };
+        commitSpace((prev) => ({ ...prev, softLandings: [item, ...prev.softLandings] }));
+        void syncCloudDoc(spaceId, 'softLandings', item.id, item as unknown as Record<string, unknown>);
+        sendChatMessage({ type: 'text', text: message.trim() });
+        playSoftChime();
       };
-      commitSpace((prev) => ({ ...prev, softLandings: [item, ...prev.softLandings] }));
-      void syncCloudDoc(user.spaceId, 'softLandings', item.id, item as unknown as Record<string, unknown>);
-      sendChatMessage({ type: 'text', text: message.trim() });
-      playSoftChime();
+      if (isE2eeEnabled(spaceId)) {
+        void encryptIfEnabled(spaceId, message.trim())
+          .then(finalize)
+          .catch(() => showToast('🔐 Encryption failed — message not sent unencrypted.'));
+      } else finalize(message.trim());
     },
-    [user, partner, commitSpace, sendChatMessage]
+    [user, partner, commitSpace, sendChatMessage, showToast]
   );
 
   const acknowledgeSoftLanding = useCallback(
@@ -1712,7 +1829,12 @@ export const LoveProvider: React.FC<{ children: React.ReactNode }> = ({ children
     rainAmbientActive,
     setRainAmbientActive,
     toast,
+    toasts,
+    dismissToast,
     showToast,
+    markChatMessagesRead,
+    loadOlderMessages,
+    hasOlderMessages,
     sendChatMessage,
     toggleMessageReaction,
     saveMessageTranslation,

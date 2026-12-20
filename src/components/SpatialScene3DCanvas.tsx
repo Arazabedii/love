@@ -218,6 +218,17 @@ const SpatialScene3DCanvas: React.FC<SpatialScene3DProps> = ({
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      cancelAnimationFrame(raf);
+      raf = 0;
+    };
+    const onContextRestored = () => {
+      resumeIfNeeded();
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost, false);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored, false);
+
     const scene = new THREE.Scene();
     const pmrem = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
@@ -453,6 +464,8 @@ const SpatialScene3DCanvas: React.FC<SpatialScene3DProps> = ({
       if (typeof window !== 'undefined' && 'DeviceOrientationEvent' in window) {
         window.removeEventListener('deviceorientation', onOrientation);
       }
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost, false);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored, false);
       io?.disconnect();
       ro.disconnect();
       geo.dispose();

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowLeft,
@@ -22,6 +22,7 @@ import {
 import { useLove } from '../context/LoveContext';
 import { generateLetterReplyIdea, translateText } from '../services/gemini';
 import { playSoftChime } from '../services/audio';
+import { decryptIfEncrypted, isEncryptedText } from '../services/e2ee';
 import { haversineKm } from '../services/location';
 import { formatGregorianDate } from '../utils/dates';
 import type { Envelope } from '../types';
@@ -51,6 +52,7 @@ export const LettersView: React.FC = () => {
     saveItemTranslations,
     sendChatMessage,
     setActiveTab,
+    e2eeVersion,
     showToast
   } = useLove();
 
@@ -61,11 +63,31 @@ export const LettersView: React.FC = () => {
   const [editBody, setEditBody] = useState('');
   const [editUnlockDate, setEditUnlockDate] = useState('');
   const [sealedOpenIds, setSealedOpenIds] = useState<Record<string, boolean>>({});
+  const [decryptedBodies, setDecryptedBodies] = useState<Record<string, string>>({});
   const [showTrans, setShowTrans] = useState<Record<string, boolean>>({});
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [replyIdea, setReplyIdea] = useState<string | null>(null);
   const [replyBusy, setReplyBusy] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    const spaceId = space?.config.spaceId;
+    if (!spaceId || !space?.envelopes) return;
+    const encrypted = space.envelopes.filter((e) => isEncryptedText(e.body));
+    if (encrypted.length === 0) return;
+    let alive = true;
+    void Promise.all(
+      encrypted.map(async (e) => [e.id, await decryptIfEncrypted(spaceId, e.body)] as const)
+    ).then((pairs) => {
+      if (!alive) return;
+      const next: Record<string, string> = {};
+      for (const [id, text] of pairs) next[id] = text;
+      setDecryptedBodies(next);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [space?.config.spaceId, space?.envelopes, e2eeVersion]);
 
   if (!user || !space) return null;
 
@@ -494,7 +516,10 @@ export const LettersView: React.FC = () => {
                     </h2>
                     <div className="my-5 h-px bg-gradient-to-r from-rosefx/40 via-violetfx/30 to-transparent" />
                     <p className="whitespace-pre-line text-sm sm:text-base leading-relaxed text-ink/90">
-                      {(showTrans[selected.id] && selected.translations?.[lang]?.body) || selected.body}
+                      {(showTrans[selected.id] && selected.translations?.[lang]?.body) ||
+                        (isEncryptedText(selected.body)
+                          ? decryptedBodies[selected.id] || '🔒 Encrypted letter'
+                          : selected.body)}
                     </p>
                   </>
                 )}

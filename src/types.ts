@@ -439,9 +439,23 @@ export interface FirebaseRuntimeConfig {
   appId: string;
 }
 
+export interface SkyLantern {
+  id: string;
+  text: string;
+  color: 'rose' | 'violet' | 'amber' | 'pearl';
+  authorUid: string;
+  sparks: number;
+  createdAt: number;
+}
+
+export interface SkyLanternsState {
+  lanterns: SkyLantern[];
+  updatedAt: number;
+}
+
 export type ActiveModal =
   | null
-  | 'holdHands'
+  | 'skyLanterns'
   | 'canvas'
   | 'dualMoment'
   | 'memoryReel'

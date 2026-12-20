@@ -52,8 +52,8 @@ export async function dispatchHaloNotification(
   if (typeof document !== 'undefined' && !document.hidden) return;
   const opts: NotificationOptions = {
     body,
-    icon: './icons/icon-192.png',
-    badge: './icons/icon-192.png',
+    icon: './icons/halo-v5-192.png',
+    badge: './icons/halo-v5-192.png',
     tag
   };
   try {

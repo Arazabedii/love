@@ -81,7 +81,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     <motion.span
                       layoutId="desktop-spatial-nav"
                       transition={{ duration: 0.32, ease: SPATIAL_EASE }}
-                      className="absolute inset-0 -z-10 rounded-2xl bg-gradient-to-r from-rosefx via-violetfx to-indigo-500 shadow-glow"
+                      className="absolute inset-0 -z-10 rounded-2xl shadow-glow"
+                      style={{ background: 'var(--btn-grad)' }}
                     />
                   )}
                   <Icon className="h-[18px] w-[18px] shrink-0" />
@@ -183,7 +184,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 type="button"
                 onClick={() => setActiveModal('settings')}
                 aria-label={t.modals.settingsTitle}
-                className="surface-chip flex h-8 w-8 items-center justify-center rounded-full text-muted hover:text-ink lg:hidden"
+                className="icon-glass flex h-8 w-8 items-center justify-center rounded-full text-muted hover:text-ink lg:hidden"
               >
                 <Settings2 className="h-3.5 w-3.5" />
               </button>
@@ -219,7 +220,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   <motion.span
                     layoutId="mobile-spatial-dock"
                     transition={{ duration: 0.3, ease: SPATIAL_EASE }}
-                    className="absolute inset-0 -z-10 rounded-[20px] bg-gradient-to-br from-rosefx via-violetfx to-indigo-500 shadow-glow"
+                    className="absolute inset-0 -z-10 rounded-[20px] shadow-glow"
+                    style={{ background: 'var(--btn-grad)' }}
                   />
                 )}
                 <div className="relative">

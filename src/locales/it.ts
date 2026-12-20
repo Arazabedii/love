@@ -92,7 +92,7 @@ const it: LocaleDict = {
     nextMilestone: '{days} giorni al Giorno {target}',
     sendPulse: 'Invia Battito',
     pulseSent: 'Battito inviato a {name}',
-    holdHands: 'Mano nella mano 3D',
+    holdHands: 'Lanterne dei desideri',
     moodHeading: 'Il tuo stato',
     partnerMood: '{name} si sente {mood}',
     energy: 'Energia',

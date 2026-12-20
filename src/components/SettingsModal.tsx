@@ -93,8 +93,8 @@ export const SettingsModal: React.FC = () => {
 
   const handleSaveE2ee = () => {
     if (!spaceId) return;
-    if (e2eeDraft.trim().length < 4) {
-      showToast('Passphrase must be at least 4 characters');
+    if (e2eeDraft.trim().length < 8) {
+      showToast('Passphrase must be at least 8 characters');
       return;
     }
     setE2eePassphrase(spaceId, e2eeDraft.trim());
@@ -571,7 +571,7 @@ export const SettingsModal: React.FC = () => {
                   dir="ltr"
                   value={e2eeDraft}
                   onChange={(e) => setE2eeDraft(e.target.value)}
-                  placeholder="Shared secret phrase (min 4 chars)…"
+                  placeholder="Shared secret phrase (min 8 chars)…"
                   className="glass-input min-w-0 flex-1 rounded-xl px-3 py-2 text-xs"
                 />
                 <button

@@ -17,11 +17,26 @@ export interface SpatialCallController {
   hangUp: () => Promise<void>;
 }
 
-const RTC_CONFIG: RTCConfiguration = {
-  iceServers: [
+function buildIceServers(): RTCIceServer[] {
+  const servers: RTCIceServer[] = [
     { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' }
-  ]
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' }
+  ];
+  const turnUrls = ((import.meta.env.VITE_TURN_URLS as string | undefined) || '')
+    .split(',')
+    .map((u) => u.trim())
+    .filter(Boolean);
+  const turnUser = ((import.meta.env.VITE_TURN_USERNAME as string | undefined) || '').trim();
+  const turnCred = ((import.meta.env.VITE_TURN_CREDENTIAL as string | undefined) || '').trim();
+  if (turnUrls.length > 0 && turnUser && turnCred) {
+    servers.push({ urls: turnUrls, username: turnUser, credential: turnCred });
+  }
+  return servers;
+}
+
+const RTC_CONFIG: RTCConfiguration = {
+  iceServers: buildIceServers()
 };
 
 /**
@@ -48,7 +63,8 @@ export async function startOrJoinPrivateCall(opts: {
   let meterRaf = 0;
   let stopped = false;
   let unsubSig: (() => void) | null = null;
-  let addedRemoteCandidates = new Set<string>();
+  const addedRemoteCandidates = new Set<string>();
+  const pendingRemoteCandidates: string[] = [];
   const myCandidates: string[] = [];
   const callId = existingCall?.id || `call_${Date.now().toString(36)}`;
   let currentDoc: CallSignalingState = existingCall || {
@@ -214,16 +230,33 @@ export async function startOrJoinPrivateCall(opts: {
     }
   };
 
+  const flushPendingCandidates = async () => {
+    if (!pc || !pc.remoteDescription || pendingRemoteCandidates.length === 0) return;
+    const queue = pendingRemoteCandidates.splice(0, pendingRemoteCandidates.length);
+    for (const raw of queue) {
+      if (addedRemoteCandidates.has(raw)) continue;
+      try {
+        const init = JSON.parse(raw) as RTCIceCandidateInit;
+        await pc.addIceCandidate(new RTCIceCandidate(init));
+        addedRemoteCandidates.add(raw);
+      } catch {
+        // ignore stale candidate
+      }
+    }
+  };
+
   const addRemoteCandidates = async (list?: string[]) => {
     if (!pc || !Array.isArray(list)) return;
     for (const raw of list) {
       if (addedRemoteCandidates.has(raw)) continue;
-      addedRemoteCandidates.add(raw);
+      if (!pc.remoteDescription) {
+        if (!pendingRemoteCandidates.includes(raw)) pendingRemoteCandidates.push(raw);
+        continue;
+      }
       try {
         const init = JSON.parse(raw) as RTCIceCandidateInit;
-        if (pc.remoteDescription) {
-          await pc.addIceCandidate(new RTCIceCandidate(init));
-        }
+        await pc.addIceCandidate(new RTCIceCandidate(init));
+        addedRemoteCandidates.add(raw);
       } catch {
         // ignore stale candidate
       }
@@ -254,6 +287,7 @@ export async function startOrJoinPrivateCall(opts: {
         status: 'active',
         answer: JSON.stringify(answer)
       });
+      await flushPendingCandidates();
       await addRemoteCandidates(existingCall.callerCandidates);
     }
   }
@@ -269,8 +303,9 @@ export async function startOrJoinPrivateCall(opts: {
     if (role === 'caller' && docData.answer && !pc.remoteDescription) {
       void pc
         .setRemoteDescription(new RTCSessionDescription(JSON.parse(docData.answer) as RTCSessionDescriptionInit))
-        .then(() => {
+        .then(async () => {
           callbacks.onStatus('connecting');
+          await flushPendingCandidates();
           return addRemoteCandidates(docData.calleeCandidates);
         })
         .catch(() => undefined);

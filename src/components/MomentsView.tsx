@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useLove } from '../context/LoveContext';
 import { isLightTheme } from '../data/themes';
+import { decryptIfEncrypted, isEncryptedText } from '../services/e2ee';
 import { compileMonthlyIssue, inspireGratitudeNote, suggestAtlasSpot, translateText } from '../services/gemini';
 import { formatDistance, haversineKm, searchPlaces, type PlaceSearchResult } from '../services/location';
 import { formatDateKey, formatGregorianDate } from '../utils/dates';
@@ -460,8 +461,11 @@ export const MomentsView: React.FC = () => {
     editGratitudeNote,
     deleteGratitudeNote,
     saveItemTranslations,
+    e2eeVersion,
     showToast
   } = useLove();
+
+  const [decryptedStories, setDecryptedStories] = useState<Record<string, string>>({});
 
   const [showTrans, setShowTrans] = useState<Record<string, boolean>>({});
   const [pinCoords, setPinCoords] = useState<{ lat: number; lng: number } | null>(null);
@@ -487,6 +491,25 @@ export const MomentsView: React.FC = () => {
   const [jarAiBusy, setJarAiBusy] = useState(false);
   const [atlasAiBusy, setAtlasAiBusy] = useState(false);
   const [zoomMemory, setZoomMemory] = useState<Memory | null>(null);
+
+  useEffect(() => {
+    const spaceId = space?.config.spaceId;
+    if (!spaceId || !space?.memories) return;
+    const encMems = space.memories.filter((m) => isEncryptedText(m.story));
+    if (encMems.length === 0) return;
+    let alive = true;
+    void Promise.all(
+      encMems.map(async (m) => [m.id, await decryptIfEncrypted(spaceId, m.story)] as const)
+    ).then((pairs) => {
+      if (!alive) return;
+      const next: Record<string, string> = {};
+      for (const [id, text] of pairs) next[id] = text;
+      setDecryptedStories(next);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [space?.config.spaceId, space?.memories, e2eeVersion]);
 
   if (!user || !space) return null;
 
@@ -696,7 +719,12 @@ export const MomentsView: React.FC = () => {
                     title={(showTrans[m.id] && m.translations?.[lang]?.title) || m.title}
                     dateText={formatGregorianDate(m.dateIso, lang, 'medium')}
                     place={m.place}
-                    story={(showTrans[m.id] && m.translations?.[lang]?.story) || m.story}
+                    story={
+                      (showTrans[m.id] && m.translations?.[lang]?.story) ||
+                      (isEncryptedText(m.story)
+                        ? decryptedStories[m.id] || '🔒 Encrypted memory'
+                        : m.story)
+                    }
                     authorName={m.authorUid === user.uid ? user.displayName : partner?.displayName || 'Partner'}
                     flipBackLabel={t.moments.flipBack}
                     flipFrontLabel={t.moments.flipFront}

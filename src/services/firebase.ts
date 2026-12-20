@@ -50,6 +50,11 @@ export function getEnvFirebaseConfig(): FirebaseRuntimeConfig | null {
 }
 
 export function getSavedRuntimeFirebaseConfig(): FirebaseRuntimeConfig | null {
+  // Production security: never allow arbitrary localStorage backend override outside localhost
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    if (host !== 'localhost' && host !== '127.0.0.1') return null;
+  }
   try {
     const raw = localStorage.getItem(RUNTIME_FIREBASE_KEY);
     if (!raw) return null;
@@ -299,8 +304,31 @@ function readLocalSpace(spaceId: string): LoveSpaceData | null {
   }
 }
 
+function stripHeavyDataUrls<T>(value: T): T {
+  if (typeof value === 'string') {
+    if (value.startsWith('data:') && value.length > 4096) return '' as unknown as T;
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => stripHeavyDataUrls(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = stripHeavyDataUrls(v);
+    }
+    return out as T;
+  }
+  return value;
+}
+
 function writeLocalSpace(spaceId: string, data: LoveSpaceData): void {
-  localStorage.setItem(LOCAL_SPACE_PREFIX + spaceId, JSON.stringify(data));
+  try {
+    const lean = stripHeavyDataUrls(data);
+    localStorage.setItem(LOCAL_SPACE_PREFIX + spaceId, JSON.stringify(lean));
+  } catch {
+    // Gracefully skip localStorage mirror when quota is full; Firestore IndexedDB persists offline
+  }
 }
 
 /* -------------------- Authentication -------------------- */
@@ -973,9 +1001,15 @@ export function subscribeSpaceData(
 
         subUnsubs.push(
           fs.onSnapshot(
-            fs.query(fs.collection(fdb, 'spaces', spaceId, 'messages'), fs.orderBy('createdAt', 'asc')),
+            fs.query(
+              fs.collection(fdb, 'spaces', spaceId, 'messages'),
+              fs.orderBy('createdAt', 'desc'),
+              fs.limit(200)
+            ),
             (snap) => {
-              const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as ChatMessage);
+              const rows = snap.docs
+                .map((d) => ({ id: d.id, ...d.data() }) as ChatMessage)
+                .reverse();
               onPatch({ messages: rows });
             },
             () => undefined
@@ -1372,7 +1406,30 @@ export async function saveLiveCanvas(
   }
 }
 
-export type LiveDocId = 'dualMoment' | 'lounge' | 'quiz' | 'call' | 'watchParty' | 'nightstand';
+export async function loadOlderSpaceMessages(
+  spaceId: string,
+  beforeCreatedAt: number,
+  pageSize = 100
+): Promise<ChatMessage[]> {
+  if (!isFirebaseReady()) return [];
+  try {
+    const ctx = await ensureFirestore();
+    if (!ctx) return [];
+    const { db: fdb, fs } = ctx;
+    const q = fs.query(
+      fs.collection(fdb, 'spaces', spaceId, 'messages'),
+      fs.orderBy('createdAt', 'desc'),
+      fs.where('createdAt', '<', beforeCreatedAt),
+      fs.limit(pageSize)
+    );
+    const snap = await fs.getDocs(q);
+    return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as ChatMessage).reverse();
+  } catch {
+    return [];
+  }
+}
+
+export type LiveDocId = 'dualMoment' | 'lounge' | 'quiz' | 'call' | 'watchParty' | 'nightstand' | 'lanterns';
 
 const LOCAL_LIVE_PREFIX = 'halo_live_doc_';
 

@@ -108,7 +108,7 @@ export const ThemeLangControls: React.FC<ThemeLangControlsProps> = ({
           aria-label={t.modals.language}
           aria-expanded={openMenu === 'lang'}
           data-testid="lang-switcher-btn"
-          className={`surface-chip inline-flex items-center gap-1 rounded-full text-ink transition hover:border-rosefx/45 ${
+          className={`icon-glass inline-flex items-center gap-1 rounded-full text-ink transition hover:border-rosefx/45 ${
             compact ? 'h-8 px-2 text-[11px] font-semibold' : 'h-9 px-2.5 text-xs font-semibold'
           }`}
         >
@@ -158,7 +158,7 @@ export const ThemeLangControls: React.FC<ThemeLangControlsProps> = ({
           aria-label={t.modals.theme}
           aria-expanded={openMenu === 'theme'}
           data-testid="theme-switcher-btn"
-          className={`surface-chip inline-flex items-center gap-1.5 rounded-full text-ink transition hover:border-rosefx/45 ${
+          className={`icon-glass inline-flex items-center gap-1.5 rounded-full text-ink transition hover:border-rosefx/45 ${
             compact ? 'h-8 px-2' : 'h-9 px-2.5'
           }`}
         >
@@ -260,7 +260,7 @@ export const ThemeLangControls: React.FC<ThemeLangControlsProps> = ({
             title={t.scenes.heading}
             aria-expanded={openMenu === 'scene'}
             data-testid="scene-switcher-btn"
-            className={`surface-chip inline-flex items-center justify-center rounded-full text-ink transition hover:border-rosefx/45 ${
+            className={`icon-glass inline-flex items-center justify-center rounded-full text-ink transition hover:border-rosefx/45 ${
               compact ? 'h-8 w-8' : 'h-9 w-9'
             }`}
           >

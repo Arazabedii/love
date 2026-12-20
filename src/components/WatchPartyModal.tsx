@@ -8,16 +8,25 @@ import { SpringSheet } from './SpringSheet';
 
 const REACTIONS = ['❤️', '🥹', '🔥', '😂', '✨'];
 
-function parseEmbedUrl(raw: string): { kind: 'iframe' | 'video' | 'none'; src: string } {
+export function parseEmbedUrl(raw: string): { kind: 'iframe' | 'video' | 'none'; provider?: 'youtube' | 'vimeo'; src: string } {
   const url = raw.trim();
-  if (!url || !/^https?:\/\//i.test(url)) return { kind: 'none', src: '' };
+  // Security: strictly HTTPS only (blocks http:// mixed content & javascript:/data: injection)
+  if (!url || !/^https:\/\//i.test(url)) return { kind: 'none', src: '' };
   const ytMatch = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([A-Za-z0-9_-]{6,})/);
   if (ytMatch) {
-    return { kind: 'iframe', src: `https://www.youtube.com/embed/${ytMatch[1]}?enablejsapi=1&rel=0` };
+    return {
+      kind: 'iframe',
+      provider: 'youtube',
+      src: `https://www.youtube.com/embed/${ytMatch[1]}?enablejsapi=1&rel=0`
+    };
   }
   const vimeoMatch = url.match(/vimeo\.com\/(?:video\/)?(\d+)/);
   if (vimeoMatch) {
-    return { kind: 'iframe', src: `https://player.vimeo.com/video/${vimeoMatch[1]}` };
+    return {
+      kind: 'iframe',
+      provider: 'vimeo',
+      src: `https://player.vimeo.com/video/${vimeoMatch[1]}?api=1`
+    };
   }
   if (/\.(mp4|webm|ogg)(\?|$)/i.test(url)) {
     return { kind: 'video', src: url };
@@ -32,7 +41,34 @@ export const WatchPartyModal: React.FC = () => {
   const [titleInput, setTitleInput] = useState(watchPartyTarget?.title || '');
   const [floatingEmoji, setFloatingEmoji] = useState<{ emoji: string; key: number } | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const isFa = lang === 'fa';
+
+  const sendIframeCommand = (url: string, playing: boolean, currentTimeSec = 0) => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    const parsed = parseEmbedUrl(url);
+    if (parsed.provider === 'youtube') {
+      if (currentTimeSec > 0) {
+        win.postMessage(
+          JSON.stringify({ event: 'command', func: 'seekTo', args: [Math.floor(currentTimeSec), true] }),
+          'https://www.youtube.com'
+        );
+      }
+      win.postMessage(
+        JSON.stringify({ event: 'command', func: playing ? 'playVideo' : 'pauseVideo', args: [] }),
+        'https://www.youtube.com'
+      );
+    } else if (parsed.provider === 'vimeo') {
+      if (currentTimeSec > 0) {
+        win.postMessage(
+          JSON.stringify({ method: 'setCurrentTime', value: currentTimeSec }),
+          'https://player.vimeo.com'
+        );
+      }
+      win.postMessage(JSON.stringify({ method: playing ? 'play' : 'pause' }), 'https://player.vimeo.com');
+    }
+  };
 
   useEffect(() => {
     if (!user?.spaceId) return;
@@ -42,11 +78,14 @@ export const WatchPartyModal: React.FC = () => {
       if (docData.lastReaction && Date.now() - docData.lastReaction.at < 4500) {
         setFloatingEmoji({ emoji: docData.lastReaction.emoji, key: docData.lastReaction.at });
       }
-      if (videoRef.current && docData.updatedBy !== user.uid) {
-        const diff = Math.abs(videoRef.current.currentTime - (docData.currentTimeSec || 0));
-        if (diff > 2.5) videoRef.current.currentTime = docData.currentTimeSec || 0;
-        if (docData.playing && videoRef.current.paused) void videoRef.current.play().catch(() => undefined);
-        else if (!docData.playing && !videoRef.current.paused) videoRef.current.pause();
+      if (docData.updatedBy !== user.uid) {
+        if (videoRef.current) {
+          const diff = Math.abs(videoRef.current.currentTime - (docData.currentTimeSec || 0));
+          if (diff > 2.5) videoRef.current.currentTime = docData.currentTimeSec || 0;
+          if (docData.playing && videoRef.current.paused) void videoRef.current.play().catch(() => undefined);
+          else if (!docData.playing && !videoRef.current.paused) videoRef.current.pause();
+        }
+        sendIframeCommand(docData.url, docData.playing, docData.currentTimeSec || 0);
       }
     });
   }, [user?.spaceId, user?.uid]);
@@ -97,9 +136,12 @@ export const WatchPartyModal: React.FC = () => {
       <div className="relative mb-4 aspect-video w-full overflow-hidden rounded-3xl bg-black/80">
         {embed.kind === 'iframe' ? (
           <iframe
+            ref={iframeRef}
             src={embed.src}
             title={party?.title || 'Watch Party'}
             className="h-full w-full"
+            referrerPolicy="no-referrer"
+            sandbox="allow-scripts allow-same-origin allow-presentation"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
             allowFullScreen
           />
@@ -144,7 +186,11 @@ export const WatchPartyModal: React.FC = () => {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
-          onClick={() => void pushState({ playing: !(party?.playing ?? false) })}
+          onClick={() => {
+            const nextPlay = !(party?.playing ?? false);
+            sendIframeCommand(activeUrl, nextPlay, party?.currentTimeSec || 0);
+            void pushState({ playing: nextPlay });
+          }}
           className="btn-aurora inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold"
         >
           {party?.playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}

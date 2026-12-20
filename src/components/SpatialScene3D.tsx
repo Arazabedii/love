@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { Flower2, Gem, Globe, Heart, Infinity as InfinityIcon, Orbit, Trees } from 'lucide-react';
 import type { SceneModelKey } from '../types';
 import { emitSpark } from './MotionPrimitives';
+import { ErrorBoundary } from './ErrorBoundary';
 import type { SpatialScene3DProps } from './SpatialScene3DCanvas';
 
 const SpatialScene3DCanvas = lazy(() => import('./SpatialScene3DCanvas'));
@@ -64,9 +65,11 @@ export const SpatialScene3D: React.FC<SpatialScene3DWrapperProps> = ({
   return (
     <div className="w-full">
       {mountCanvas ? (
-        <Suspense fallback={<HaloPlaceholder height={height} className={props.className} />}>
-          <SpatialScene3DCanvas model={model} {...props} />
-        </Suspense>
+        <ErrorBoundary inline label="3D scene paused">
+          <Suspense fallback={<HaloPlaceholder height={height} className={props.className} />}>
+            <SpatialScene3DCanvas model={model} {...props} />
+          </Suspense>
+        </ErrorBoundary>
       ) : (
         <HaloPlaceholder height={height} className={props.className} />
       )}
