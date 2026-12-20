@@ -1,4 +1,4 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Flower2, Gem, Globe, Heart, Infinity as InfinityIcon, Orbit } from 'lucide-react';
 import type { SceneModelKey } from '../types';
@@ -21,7 +21,23 @@ export interface SpatialScene3DWrapperProps extends SpatialScene3DProps {
   onModelChange?: (m: SceneModelKey) => void;
 }
 
-/** Lightweight zero-CLS wrapper with optional 6-model 3D sculpture switcher pill. */
+const HaloPlaceholder: React.FC<{ height: number; className?: string }> = ({ height, className = '' }) => (
+  <div
+    style={{ height }}
+    className={`flex w-full items-center justify-center ${className}`}
+    aria-hidden="true"
+  >
+    <div className="relative flex h-40 w-40 items-center justify-center">
+      <div className="absolute inset-0 animate-pulse rounded-full border-2 border-rosefx/35 bg-[radial-gradient(circle_at_35%_35%,rgba(255,255,255,0.45),rgb(var(--c-rose)/0.28)_45%,rgb(var(--c-violet)/0.16)_72%,transparent)]" />
+      <div className="h-24 w-24 rounded-full border border-peachfx/35" />
+    </div>
+  </div>
+);
+
+/**
+ * Ultra-fast zero-CLS wrapper: defers heavy Three.js WebGL initialization until
+ * browser idle so First Contentful Paint and input responsiveness stay instantaneous.
+ */
 export const SpatialScene3D: React.FC<SpatialScene3DWrapperProps> = ({
   showSwitcher = false,
   onModelChange,
@@ -29,21 +45,30 @@ export const SpatialScene3D: React.FC<SpatialScene3DWrapperProps> = ({
   ...props
 }) => {
   const height = props.height ?? 290;
+  const [mountCanvas, setMountCanvas] = useState(false);
+
+  useEffect(() => {
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const id = win.requestIdleCallback(() => setMountCanvas(true), { timeout: 220 });
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(() => setMountCanvas(true), 120);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   return (
     <div className="w-full">
-      <Suspense
-        fallback={
-          <div
-            style={{ height }}
-            className={`flex w-full items-center justify-center ${props.className || ''}`}
-            aria-hidden="true"
-          >
-            <div className="h-36 w-36 animate-pulse rounded-full bg-[radial-gradient(circle_at_35%_35%,rgba(255,255,255,0.65),rgb(var(--c-rose)/0.45)_42%,rgb(var(--c-violet)/0.28)_72%,transparent)]" />
-          </div>
-        }
-      >
-        <SpatialScene3DCanvas model={model} {...props} />
-      </Suspense>
+      {mountCanvas ? (
+        <Suspense fallback={<HaloPlaceholder height={height} className={props.className} />}>
+          <SpatialScene3DCanvas model={model} {...props} />
+        </Suspense>
+      ) : (
+        <HaloPlaceholder height={height} className={props.className} />
+      )}
 
       {showSwitcher && onModelChange && (
         <div className="mt-1 flex justify-center">

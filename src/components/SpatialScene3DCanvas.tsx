@@ -495,6 +495,7 @@ export interface SpatialScene3DProps {
   merged?: number;
   pulseTick?: number;
   growthCount?: number;
+  audioLevel?: number;
   height?: number;
   interactive?: boolean;
   className?: string;
@@ -507,6 +508,7 @@ const SpatialScene3DCanvas: React.FC<SpatialScene3DProps> = ({
   merged = 0,
   pulseTick = 0,
   growthCount = 0,
+  audioLevel = 0,
   height = 290,
   interactive = true,
   className = ''
@@ -526,6 +528,9 @@ const SpatialScene3DCanvas: React.FC<SpatialScene3DProps> = ({
     pitch: 0.14,
     hoverX: 0,
     hoverY: 0,
+    gyroX: 0,
+    gyroY: 0,
+    audioLevel: audioLevel,
     velYaw: 0.0035,
     dragging: false,
     lastX: 0,
@@ -539,11 +544,12 @@ const SpatialScene3DCanvas: React.FC<SpatialScene3DProps> = ({
     stateRef.current.theme = theme;
     stateRef.current.mergedTarget = merged;
     stateRef.current.growthCount = growthCount;
+    stateRef.current.audioLevel = Math.max(0, Math.min(1, audioLevel));
     if (stateRef.current.model !== model) {
       stateRef.current.model = model;
       stateRef.current.pulseEnergy = 0.9;
     }
-  }, [mood, theme, model, merged, growthCount]);
+  }, [mood, theme, model, merged, growthCount, audioLevel]);
 
   useEffect(() => {
     if (pulseTick > 0) stateRef.current.pulseEnergy = 1.0;
@@ -665,6 +671,70 @@ const SpatialScene3DCanvas: React.FC<SpatialScene3DProps> = ({
     const waveRing = new THREE.Mesh(waveGeo, waveMat);
     root.add(waveRing);
 
+    // Custom GLSL Iridescent Fresnel Liquid-Glass Halo Aura reacting to pulse & audio
+    const fresnelGeo = new THREE.IcosahedronGeometry(1.56, 3);
+    const fresnelMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: startTheme.isLight ? THREE.NormalBlending : THREE.AdditiveBlending,
+      uniforms: {
+        uTime: { value: 0 },
+        uPulse: { value: 0 },
+        uAudio: { value: 0 },
+        uColorA: { value: tmpColor.clone() },
+        uColorB: { value: tmpColor2.clone() },
+        uColorC: { value: tmpGemB.clone() },
+        uAlpha: { value: startTheme.isLight ? 0.22 : 0.34 }
+      },
+      vertexShader: `
+        uniform float uTime;
+        uniform float uPulse;
+        uniform float uAudio;
+        varying vec3 vNormal;
+        varying vec3 vViewPos;
+        void main() {
+          float ripple = sin(position.x * 3.2 + uTime * 1.4) * cos(position.y * 3.2 - uTime * 1.1) * (0.025 + uPulse * 0.075 + uAudio * 0.09);
+          vec3 displaced = position + normal * ripple;
+          vec4 mvPos = modelViewMatrix * vec4(displaced, 1.0);
+          vNormal = normalize(normalMatrix * normal);
+          vViewPos = -mvPos.xyz;
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColorA;
+        uniform vec3 uColorB;
+        uniform vec3 uColorC;
+        uniform float uTime;
+        uniform float uPulse;
+        uniform float uAudio;
+        uniform float uAlpha;
+        varying vec3 vNormal;
+        varying vec3 vViewPos;
+        void main() {
+          vec3 viewDir = normalize(vViewPos);
+          float fresnel = pow(1.0 - max(0.0, abs(dot(viewDir, vNormal))), 2.65);
+          float shift = 0.5 + 0.5 * sin(uTime * 0.75 + vNormal.x * 2.5 + vNormal.y * 2.0);
+          vec3 col = mix(uColorA, uColorB, shift);
+          col = mix(col, uColorC, fresnel * 0.45);
+          float intensity = fresnel * (uAlpha + uPulse * 0.28 + uAudio * 0.32);
+          gl_FragColor = vec4(col, clamp(intensity, 0.0, 0.72));
+        }
+      `
+    });
+    const fresnelShell = new THREE.Mesh(fresnelGeo, fresnelMat);
+    root.add(fresnelShell);
+
+    const onOrientation = (ev: DeviceOrientationEvent) => {
+      const gx = Math.max(-0.35, Math.min(0.35, ((ev.gamma ?? 0) / 45) * 0.35));
+      const gy = Math.max(-0.35, Math.min(0.35, (((ev.beta ?? 45) - 45) / 45) * 0.35));
+      stateRef.current.gyroX = gx;
+      stateRef.current.gyroY = gy;
+    };
+    if (typeof window !== 'undefined' && 'DeviceOrientationEvent' in window) {
+      window.addEventListener('deviceorientation', onOrientation, { passive: true });
+    }
+
     let rig = buildSculptureRig(
       stateRef.current.model,
       tmpColor,
@@ -734,12 +804,22 @@ const SpatialScene3DCanvas: React.FC<SpatialScene3DProps> = ({
         s.yaw += s.velYaw;
         s.velYaw += (0.0034 - s.velYaw) * 0.025;
       }
-      root.rotation.y += (s.yaw + s.hoverX * 0.35 - root.rotation.y) * 0.08;
-      root.rotation.x += (s.pitch + s.hoverY * 0.22 - root.rotation.x) * 0.08;
+      root.rotation.y += (s.yaw + s.hoverX * 0.35 + s.gyroX - root.rotation.y) * 0.08;
+      root.rotation.x += (s.pitch + s.hoverY * 0.22 + s.gyroY - root.rotation.x) * 0.08;
 
       const lub = Math.pow(Math.max(0, Math.sin(t * 2.6)), 8);
       const dub = Math.pow(Math.max(0, Math.sin(t * 2.6 - 0.52)), 10) * 0.55;
       const heartbeat = lub + dub;
+
+      fresnelMat.uniforms.uTime.value = t;
+      fresnelMat.uniforms.uPulse.value = s.pulseEnergy + heartbeat * 0.25;
+      fresnelMat.uniforms.uAudio.value = s.audioLevel;
+      fresnelMat.uniforms.uColorA.value.lerp(tmpColor, 0.05);
+      fresnelMat.uniforms.uColorB.value.lerp(tmpColor2, 0.05);
+      fresnelMat.uniforms.uColorC.value.lerp(tmpGemB, 0.05);
+      fresnelMat.uniforms.uAlpha.value = isLight ? 0.20 : 0.32;
+      fresnelMat.blending = isLight ? THREE.NormalBlending : THREE.AdditiveBlending;
+      fresnelShell.scale.setScalar(1 + heartbeat * 0.03 + s.pulseEnergy * 0.08 + s.audioLevel * 0.14);
 
       s.mergedCurrent += (s.mergedTarget - s.mergedCurrent) * 0.06;
       s.swapScale += (1 - s.swapScale) * 0.14;
@@ -789,13 +869,18 @@ const SpatialScene3DCanvas: React.FC<SpatialScene3DProps> = ({
       disposed = true;
       cancelAnimationFrame(raf);
       document.removeEventListener('visibilitychange', onVisibility);
+      if (typeof window !== 'undefined' && 'DeviceOrientationEvent' in window) {
+        window.removeEventListener('deviceorientation', onOrientation);
+      }
       io?.disconnect();
       ro.disconnect();
       rig.dispose();
       waveGeo.dispose();
+      fresnelGeo.dispose();
       ptsGeo.dispose();
       growthGeo.dispose();
       waveMat.dispose();
+      fresnelMat.dispose();
       ptsMat.dispose();
       growthMat.dispose();
       bokehTex.dispose();

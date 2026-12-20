@@ -1,5 +1,5 @@
-import React, { Suspense, lazy } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { Sparkles } from 'lucide-react';
 import { LoveProvider, useLove } from './context/LoveContext';
 import { AuroraBackdrop, SPATIAL_EASE } from './components/GlassUI';
@@ -36,6 +36,18 @@ const HoldHandsModal = lazy(() =>
 const HaloCanvasModal = lazy(() =>
   import('./components/HaloCanvasModal').then((m) => ({ default: m.HaloCanvasModal }))
 );
+const DualMomentModal = lazy(() =>
+  import('./components/DualMomentModal').then((m) => ({ default: m.DualMomentModal }))
+);
+const MemoryReelModal = lazy(() =>
+  import('./components/MemoryReelModal').then((m) => ({ default: m.MemoryReelModal }))
+);
+const DaySummaryModal = lazy(() =>
+  import('./components/DaySummaryModal').then((m) => ({ default: m.DaySummaryModal }))
+);
+const DualSkyBackdrop = lazy(() =>
+  import('./components/DualSkyBackdrop').then((m) => ({ default: m.DualSkyBackdrop }))
+);
 const SoftLandingModal = lazy(() =>
   import('./components/SoftLandingModal').then((m) => ({ default: m.SoftLandingModal }))
 );
@@ -71,11 +83,41 @@ const MinimalLoader: React.FC = () => (
 );
 
 const LoveRouter: React.FC = () => {
-  const { authReady, user, space, activeTab, activeModal, toast } = useLove();
+  const { authReady, user, partner, space, theme, weather, activeTab, activeModal, toast } = useLove();
+  const [skyReady, setSkyReady] = useState(false);
+
+  useEffect(() => {
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const id = win.requestIdleCallback(() => setSkyReady(true), { timeout: 600 });
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(() => setSkyReady(true), 350);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const myPres = user && space ? space.presence[user.uid] : undefined;
+  const partnerPres = partner && space ? space.presence[partner.uid] : undefined;
+  const isRainCode = (code?: number) => typeof code === 'number' && code >= 51;
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="relative min-h-[100dvh] bg-canvas text-ink">
       <AuroraBackdrop />
+      {skyReady && (
+        <Suspense fallback={null}>
+          <DualSkyBackdrop
+            theme={theme}
+            myTimezone={myPres?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone}
+            partnerTimezone={partnerPres?.timezone}
+            myRainy={Boolean(weather?.isRainy || isRainCode(myPres?.weatherCode))}
+            partnerRainy={isRainCode(partnerPres?.weatherCode)}
+          />
+        </Suspense>
+      )}
       <ClickSparkLayer />
       <PrivacyLockOverlay />
 
@@ -126,6 +168,9 @@ const LoveRouter: React.FC = () => {
         <AnimatePresence>
           {activeModal === 'holdHands' && <HoldHandsModal key="holdHands" />}
           {activeModal === 'canvas' && <HaloCanvasModal key="canvas" />}
+          {activeModal === 'dualMoment' && <DualMomentModal key="dualMoment" />}
+          {activeModal === 'memoryReel' && <MemoryReelModal key="memoryReel" />}
+          {activeModal === 'daySummary' && <DaySummaryModal key="daySummary" />}
           {activeModal === 'softLanding' && <SoftLandingModal key="softLanding" />}
           {activeModal === 'eveningCurator' && <EveningCuratorModal key="eveningCurator" />}
           {activeModal === 'composer' && <RichComposerModal key="composer" />}
@@ -150,6 +195,7 @@ const LoveRouter: React.FC = () => {
         )}
       </AnimatePresence>
     </div>
+    </MotionConfig>
   );
 };
 

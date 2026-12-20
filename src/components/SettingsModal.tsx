@@ -5,10 +5,12 @@ import {
   ChevronDown,
   Copy,
   Download,
+  Fingerprint,
   KeyRound,
   LocateFixed,
   Lock,
   LogOut,
+  Bell,
   Shield,
   Sparkles,
   User,
@@ -18,6 +20,18 @@ import {
 import { useLove } from '../context/LoveContext';
 import { PRESET_CITIES } from '../data/defaults';
 import { isMicroSoundEnabled, setMicroSoundEnabled } from '../services/audio';
+import {
+  disableBiometricLock,
+  enableBiometricLock,
+  hasBiometricEnabled,
+  isBiometricSupported
+} from '../services/biometrics';
+import {
+  isLiveAlertsEnabled,
+  isNotificationSupported,
+  requestLiveAlertsPermission,
+  setLiveAlertsEnabled
+} from '../services/notifications';
 import { savePrivateAiKey } from '../services/firebase';
 import {
   getSavedGeminiKey,
@@ -32,7 +46,8 @@ import {
   PIN_HASH_KEY,
   PRIVACY_BLUR_KEY
 } from './PrivacyLockOverlay';
-import { AvatarOrb, SPATIAL_EASE } from './GlassUI';
+import { AvatarOrb } from './GlassUI';
+import { SpringSheet } from './SpringSheet';
 
 export const SettingsModal: React.FC = () => {
   const {
@@ -65,11 +80,40 @@ export const SettingsModal: React.FC = () => {
   const [aiTestMsg, setAiTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const aiActive = hasPersonalGeminiKey();
 
-  // Halo Micro-Sounds & Privacy PIN Lock
+  // Halo Micro-Sounds, Privacy PIN, Biometric FaceID/Fingerprint & Live Push Alerts
   const [soundOn, setSoundOn] = useState<boolean>(() => isMicroSoundEnabled());
   const [blurOn, setBlurOn] = useState<boolean>(() => isPrivacyBlurEnabled());
   const [pinEnabled, setPinEnabled] = useState<boolean>(() => hasPrivacyPin());
   const [pinDraft, setPinDraft] = useState('');
+  const [bioOn, setBioOn] = useState<boolean>(() => hasBiometricEnabled());
+  const [alertsOn, setAlertsOn] = useState<boolean>(() => isLiveAlertsEnabled());
+  const bioSupported = isBiometricSupported();
+  const alertsSupported = isNotificationSupported();
+
+  const handleToggleBio = async () => {
+    if (bioOn) {
+      disableBiometricLock();
+      setBioOn(false);
+      showToast(t.halo.bioRemoved);
+      return;
+    }
+    const ok = await enableBiometricLock(user?.uid || 'halo', user?.displayName || 'Halo');
+    if (ok) {
+      setBioOn(true);
+      showToast(t.halo.bioSaved);
+    }
+  };
+
+  const handleToggleAlerts = async () => {
+    if (alertsOn) {
+      setLiveAlertsEnabled(false);
+      setAlertsOn(false);
+      return;
+    }
+    const ok = await requestLiveAlertsPermission();
+    setAlertsOn(ok);
+    showToast(ok ? t.halo.alertsEnabled : t.halo.alertsDenied);
+  };
 
   const handleToggleSound = () => {
     const next = !soundOn;
@@ -164,21 +208,7 @@ export const SettingsModal: React.FC = () => {
   };
 
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      onClick={() => setActiveModal(null)}
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 p-0 backdrop-blur-md sm:items-center sm:p-4"
-    >
-      <motion.div
-        initial={{ opacity: 0, y: 24 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: 16 }}
-        transition={{ duration: 0.35, ease: SPATIAL_EASE }}
-        onClick={(e) => e.stopPropagation()}
-        className="glass-strong max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-[32px] p-6 sm:rounded-[32px]"
-      >
+    <SpringSheet onClose={() => setActiveModal(null)} maxWidthClass="max-w-lg">
         <div className="flex items-center justify-between border-b theme-divider pb-3">
           <h2 className="font-display text-2xl font-semibold text-ink">
             {t.modals.settingsTitle}
@@ -400,6 +430,52 @@ export const SettingsModal: React.FC = () => {
                 </button>
               </div>
 
+              {alertsSupported && (
+                <div className="flex items-center justify-between gap-2 border-t theme-divider pt-3">
+                  <span className="flex items-center gap-2 text-xs font-semibold text-ink">
+                    <Bell className="h-4 w-4 text-rosefx" />
+                    <span>{t.halo.liveAlerts}</span>
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="toggle-live-alerts"
+                    onClick={() => void handleToggleAlerts()}
+                    className={`h-6 w-11 rounded-full p-0.5 transition ${
+                      alertsOn ? 'bg-gradient-to-r from-rosefx to-violetfx' : 'bg-muted/30'
+                    }`}
+                  >
+                    <span
+                      className={`block h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                        alertsOn ? 'translate-x-5 rtl:-translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+              )}
+
+              {bioSupported && (
+                <div className="flex items-center justify-between gap-2 border-t theme-divider pt-3">
+                  <span className="flex items-center gap-2 text-xs font-semibold text-ink">
+                    <Fingerprint className="h-4 w-4 text-mintfx" />
+                    <span>{t.halo.bioLockLabel}</span>
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="toggle-bio-lock"
+                    onClick={() => void handleToggleBio()}
+                    className={`h-6 w-11 rounded-full p-0.5 transition ${
+                      bioOn ? 'bg-gradient-to-r from-rosefx to-violetfx' : 'bg-muted/30'
+                    }`}
+                  >
+                    <span
+                      className={`block h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                        bioOn ? 'translate-x-5 rtl:-translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+              )}
+
               <div className="space-y-2 border-t theme-divider pt-3">
                 <span className="flex items-center gap-2 text-xs font-semibold text-ink">
                   <Lock className="h-4 w-4 text-rosefx" />
@@ -513,7 +589,6 @@ export const SettingsModal: React.FC = () => {
             </div>
           </div>
         )}
-      </motion.div>
-    </motion.div>
+    </SpringSheet>
   );
 };

@@ -1280,6 +1280,62 @@ export async function saveLiveCanvas(
   }
 }
 
+export type LiveDocId = 'dualMoment' | 'lounge' | 'quiz';
+
+const LOCAL_LIVE_PREFIX = 'halo_live_doc_';
+
+export function subscribeLiveDoc<T>(
+  spaceId: string,
+  docId: LiveDocId,
+  onUpdate: (data: T | null) => void
+): () => void {
+  const lsKey = `${LOCAL_LIVE_PREFIX}${spaceId}_${docId}`;
+  try {
+    const raw = localStorage.getItem(lsKey);
+    if (raw) onUpdate(JSON.parse(raw) as T);
+  } catch {
+    // ignore
+  }
+  if (!isFirebaseReady() || !db) return () => undefined;
+  return onSnapshot(
+    doc(db, 'spaces', spaceId, 'live', docId),
+    (snap) => {
+      if (!snap.exists()) {
+        onUpdate(null);
+        return;
+      }
+      const data = snap.data() as T;
+      try {
+        localStorage.setItem(lsKey, JSON.stringify(data));
+      } catch {
+        // ignore quota errors
+      }
+      onUpdate(data);
+    },
+    () => undefined
+  );
+}
+
+export async function saveLiveDoc<T extends Record<string, unknown>>(
+  spaceId: string,
+  docId: LiveDocId,
+  data: T
+): Promise<void> {
+  const clean = stripUndefined(data);
+  const lsKey = `${LOCAL_LIVE_PREFIX}${spaceId}_${docId}`;
+  try {
+    localStorage.setItem(lsKey, JSON.stringify(clean));
+  } catch {
+    // ignore
+  }
+  if (!isFirebaseReady() || !db) return;
+  try {
+    await setDoc(doc(db, 'spaces', spaceId, 'live', docId), clean);
+  } catch {
+    // ignore
+  }
+}
+
 export async function loadPrivateAiKey(
   uid: string,
   spaceId: string | null

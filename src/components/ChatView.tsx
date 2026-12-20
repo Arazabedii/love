@@ -259,6 +259,12 @@ export const ChatView: React.FC = () => {
     }
   };
 
+  const isTenseDraft =
+    text.trim().length > 6 &&
+    /(always|never|tired of|fed up|shut up|why don'?t you|!{3,}|همیشه|هیچ‌?وقت|هیچوقت|خسته شدم|ولش کن|چرا هیچ)/i.test(
+      text
+    );
+
   const handleReframeDraft = async () => {
     if (!text.trim()) return;
     setReframing(true);
@@ -895,10 +901,14 @@ export const ChatView: React.FC = () => {
               type="button"
               onClick={() => void handleReframeDraft()}
               disabled={reframing}
-              title={t.chat.reframe}
-              className="absolute end-2 top-1/2 -translate-y-1/2 rounded-full p-1.5 text-violetfx hover:bg-violetfx/15"
+              title={isTenseDraft ? t.halo.toneGuardHint : t.chat.reframe}
+              className={`absolute end-2 top-1/2 -translate-y-1/2 rounded-full p-1.5 transition ${
+                isTenseDraft
+                  ? 'bg-rosefx/20 text-rosefx ring-2 ring-rosefx/50'
+                  : 'text-violetfx hover:bg-violetfx/15'
+              }`}
             >
-              <Sparkles className={`h-4 w-4 ${reframing ? 'animate-pulse' : ''}`} />
+              <Sparkles className={`h-4 w-4 ${reframing || isTenseDraft ? 'animate-pulse' : ''}`} />
             </button>
           )}
         </div>

@@ -107,16 +107,23 @@ rules_version = '2';
 //     - memoryNotes: list (optional, <= 30 items)
 //     - updatedAt: int (ms) | timestamp | null (optional)
 //
-// Subcollection: spaces/{spaceId}/live/canvas
-//   - read / create / update / delete: Space members only and docId == 'canvas'.
-//   Fields:
-//     - strokes: list (required, <= 120 items)
-//     - updatedBy: string (required, must equal auth.uid)
-//     - updatedAt: int (ms) | timestamp (required)
+// Subcollection: spaces/{spaceId}/live/{docId}
+//   - read / create / update / delete: Space members only and
+//     docId in ['canvas', 'dualMoment', 'lounge', 'quiz'].
+//   Docs:
+//     - canvas: strokes (list <= 120), updatedBy (auth.uid), updatedAt
+//     - dualMoment: id, prompt, requestedBy, requestedAt, expiresAt,
+//                   photos (map <= 2, member keys), savedToMemories?, updatedAt
+//     - lounge: scene, playing, startedBy, activeUids (list <= 2),
+//               lastReaction?, updatedAt
+//     - quiz: id, mode, question, options?, secretWord?, correctIndex?,
+//             creatorUid, answers (map <= 2, member keys),
+//             scores (map <= 2, member keys), updatedAt
 //
 // Subcollections under spaces/{spaceId}/{subcollection}/{docId}:
-//   messages, dailyQuestions, envelopes, watchList, coupons, dateMatch,
-//   mixtape, memories, gratitudeJar, softLandings, issues, presence, live.
+//   messages, dailyQuestions, envelopes (incl. optional unlockMood, unlockPlace),
+//   watchList, coupons, dateMatch, mixtape, memories, gratitudeJar, softLandings,
+//   issues, presence (incl. optional timezone, temperatureC, weatherCode), live.
 //   - read / update / delete: Strictly authenticated space members.
 //   - create: Authenticated space members (uses existsAfter/getAfter so initial
 //             pairing writeBatch can seed space + starter docs atomically).
@@ -463,6 +470,7 @@ service cloud.firestore {
     function isValidEnvelope(data) {
       return hasOnlyAllowedFields(data, [
           'id', 'authorUid', 'recipientUid', 'type', 'unlockDate', 'unlockOnRain',
+          'unlockMood', 'unlockPlace',
           'title', 'subtitle', 'body', 'translations', 'audioUrl',
           'audioDurationSec', 'readAt', 'createdAt', 'updatedAt'
         ])
@@ -472,6 +480,16 @@ service cloud.firestore {
         && (!('type' in data) || data.type in ['openWhen', 'capsule'])
         && isValidOptionalString(data, 'unlockDate', 20)
         && isValidOptionalBool(data, 'unlockOnRain')
+        && (!('unlockMood' in data) || data.unlockMood == null || data.unlockMood in ['inLove', 'missingYou', 'cozy', 'playful', 'hug', 'calm'])
+        && (!('unlockPlace' in data)
+            || data.unlockPlace == null
+            || (data.unlockPlace is map
+                && hasOnlyAllowedFields(data.unlockPlace, ['label', 'lat', 'lng', 'radiusKm'])
+                && hasRequiredFields(data.unlockPlace, ['label', 'lat', 'lng'])
+                && data.unlockPlace.label is string && data.unlockPlace.label.size() <= 160
+                && data.unlockPlace.lat is number && data.unlockPlace.lat >= -90 && data.unlockPlace.lat <= 90
+                && data.unlockPlace.lng is number && data.unlockPlace.lng >= -180 && data.unlockPlace.lng <= 180
+                && (!('radiusKm' in data.unlockPlace) || data.unlockPlace.radiusKm == null || (data.unlockPlace.radiusKm is number && data.unlockPlace.radiusKm >= 0.1 && data.unlockPlace.radiusKm <= 500))))
         && isValidOptionalString(data, 'title', 200)
         && isValidOptionalString(data, 'subtitle', 300)
         && isValidOptionalString(data, 'body', 20000)
@@ -637,13 +655,16 @@ service cloud.firestore {
     // locationLabel (string <= 120 | null), locationUpdatedAt (int ms | timestamp | null),
     // shareLocation (bool).
     // Optional live-touch fields: touchX (0..1 | null), touchY (0..1 | null).
+    // Optional ambient fields: timezone (string <= 64 | null),
+    // temperatureC (-90..70 | null), weatherCode (0..999 | null).
     function isValidMemberPresence(p) {
       return p is map
         && hasOnlyAllowedFields(p, [
             'online', 'typing', 'holdingHand', 'holdingHandUpdatedAt',
             'mood', 'energy', 'statusText', 'pulseAt', 'lastSeen',
             'lat', 'lng', 'locationLabel', 'locationUpdatedAt', 'shareLocation',
-            'touchX', 'touchY'
+            'touchX', 'touchY',
+            'timezone', 'temperatureC', 'weatherCode'
           ])
         && isValidOptionalBool(p, 'online')
         && isValidOptionalBool(p, 'typing')
@@ -660,7 +681,10 @@ service cloud.firestore {
         && isValidOptionalTime(p, 'locationUpdatedAt')
         && isValidOptionalBool(p, 'shareLocation')
         && (!('touchX' in p) || p.touchX == null || (p.touchX is number && p.touchX >= 0 && p.touchX <= 1))
-        && (!('touchY' in p) || p.touchY == null || (p.touchY is number && p.touchY >= 0 && p.touchY <= 1));
+        && (!('touchY' in p) || p.touchY == null || (p.touchY is number && p.touchY >= 0 && p.touchY <= 1))
+        && isValidOptionalString(p, 'timezone', 64)
+        && (!('temperatureC' in p) || p.temperatureC == null || (p.temperatureC is number && p.temperatureC >= -90 && p.temperatureC <= 70))
+        && (!('weatherCode' in p) || p.weatherCode == null || (p.weatherCode is number && p.weatherCode >= 0 && p.weatherCode <= 999));
     }
 
     function isValidCanvasDoc(data) {
@@ -669,6 +693,66 @@ service cloud.firestore {
         && data.strokes is list
         && data.strokes.size() <= 120
         && data.updatedBy == request.auth.uid
+        && isValidTimeValue(data.updatedAt);
+    }
+
+    function isValidDualMomentDoc(data, spaceId) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'prompt', 'requestedBy', 'requestedAt', 'expiresAt',
+          'photos', 'savedToMemories', 'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'id', 'prompt', 'requestedBy', 'requestedAt', 'expiresAt',
+          'photos', 'updatedAt'
+        ])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.prompt is string && data.prompt.size() <= 240
+        && data.requestedBy is string && data.requestedBy.size() <= 128
+        && isValidTimeValue(data.requestedAt)
+        && isValidTimeValue(data.expiresAt)
+        && data.photos is map && data.photos.size() <= 2 && data.photos.keys().hasOnly(getSpaceMembersAfter(spaceId))
+        && isValidOptionalBool(data, 'savedToMemories')
+        && isValidTimeValue(data.updatedAt);
+    }
+
+    function isValidLoungeDoc(data) {
+      return hasOnlyAllowedFields(data, [
+          'scene', 'playing', 'startedBy', 'activeUids', 'lastReaction', 'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'scene', 'playing', 'startedBy', 'activeUids', 'updatedAt'
+        ])
+        && data.scene in ['off', 'rain', 'fireplace', 'ocean', 'cafe', 'night']
+        && data.playing is bool
+        && data.startedBy is string && data.startedBy.size() <= 128
+        && data.activeUids is list && data.activeUids.size() <= 2
+        && (!('lastReaction' in data)
+            || data.lastReaction == null
+            || (data.lastReaction is map
+                && hasOnlyAllowedFields(data.lastReaction, ['emoji', 'byUid', 'at'])
+                && data.lastReaction.emoji is string && data.lastReaction.emoji.size() <= 16
+                && data.lastReaction.byUid is string && data.lastReaction.byUid.size() <= 128
+                && isValidTimeValue(data.lastReaction.at)))
+        && isValidTimeValue(data.updatedAt);
+    }
+
+    function isValidQuizDoc(data, spaceId) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'mode', 'question', 'options', 'secretWord', 'correctIndex',
+          'creatorUid', 'answers', 'scores', 'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'id', 'mode', 'question', 'creatorUid', 'answers', 'scores', 'updatedAt'
+        ])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.mode in ['trivia', 'sketch']
+        && data.question is string && data.question.size() <= 400
+        && (!('options' in data) || data.options == null || (data.options is list && data.options.size() <= 4))
+        && isValidOptionalString(data, 'secretWord', 80)
+        && (!('correctIndex' in data) || data.correctIndex == null || (data.correctIndex is int && data.correctIndex >= 0 && data.correctIndex <= 3))
+        && data.creatorUid is string && data.creatorUid.size() <= 128
+        && data.answers is map && data.answers.size() <= 2 && data.answers.keys().hasOnly(getSpaceMembersAfter(spaceId))
+        && data.scores is map && data.scores.size() <= 2 && data.scores.keys().hasOnly(getSpaceMembersAfter(spaceId))
         && isValidTimeValue(data.updatedAt);
     }
 
@@ -904,11 +988,15 @@ service cloud.firestore {
       }
 
       match /live/{docId} {
-        allow read: if isSpaceMember(spaceId) && docId == 'canvas';
+        allow read: if isSpaceMember(spaceId)
+          && docId in ['canvas', 'dualMoment', 'lounge', 'quiz'];
         allow create, update: if isSpaceMember(spaceId)
-          && docId == 'canvas'
-          && isValidCanvasDoc(request.resource.data);
-        allow delete: if isSpaceMember(spaceId) && docId == 'canvas';
+          && ((docId == 'canvas' && isValidCanvasDoc(request.resource.data))
+              || (docId == 'dualMoment' && isValidDualMomentDoc(request.resource.data, spaceId))
+              || (docId == 'lounge' && isValidLoungeDoc(request.resource.data))
+              || (docId == 'quiz' && isValidQuizDoc(request.resource.data, spaceId)));
+        allow delete: if isSpaceMember(spaceId)
+          && docId in ['canvas', 'dualMoment', 'lounge', 'quiz'];
       }
 
       match /private/{docId} {

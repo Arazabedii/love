@@ -24,6 +24,7 @@ import { getThemeMeta, VALID_SCENE_MODELS, VALID_THEMES } from '../data/themes';
 import { requestBrowserLocation } from '../services/location';
 import { emitSpark } from '../components/MotionPrimitives';
 import { playDropShutter, playSoftChime, triggerGentleHaptic } from '../services/audio';
+import { dispatchHaloNotification } from '../services/notifications';
 import { fetchWeatherSnapshot } from '../services/weather';
 import { daysBetween, formatDateKey } from '../utils/dates';
 import type {
@@ -91,8 +92,8 @@ interface LoveContextValue {
   setActiveTab: (tab: NavTab) => void;
   momentsSubTab: 'gallery' | 'atlas' | 'magazine' | 'jar';
   setMomentsSubTab: (s: 'gallery' | 'atlas' | 'magazine' | 'jar') => void;
-  togetherSubTab: 'coupons' | 'watch' | 'dates' | 'vinyl';
-  setTogetherSubTab: (s: 'coupons' | 'watch' | 'dates' | 'vinyl') => void;
+  togetherSubTab: 'coupons' | 'watch' | 'dates' | 'vinyl' | 'lounge' | 'games';
+  setTogetherSubTab: (s: 'coupons' | 'watch' | 'dates' | 'vinyl' | 'lounge' | 'games') => void;
   selectedLetterId: string | null;
   setSelectedLetterId: (id: string | null) => void;
   activeModal: ActiveModal;
@@ -208,7 +209,7 @@ export const LoveProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [momentsSubTab, setMomentsSubTab] = useState<'gallery' | 'atlas' | 'magazine' | 'jar'>('gallery');
-  const [togetherSubTab, setTogetherSubTab] = useState<'coupons' | 'watch' | 'dates' | 'vinyl'>('coupons');
+  const [togetherSubTab, setTogetherSubTab] = useState<'coupons' | 'watch' | 'dates' | 'vinyl' | 'lounge' | 'games'>('coupons');
   const [selectedLetterId, setSelectedLetterId] = useState<string | null>(null);
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [settingsInitialTab, setSettingsInitialTab] = useState<'account' | 'prefs'>('account');
@@ -349,6 +350,83 @@ export const LoveProvider: React.FC<{ children: React.ReactNode }> = ({ children
       window.clearTimeout(timer);
     };
   }, [space?.config.weatherLocation.city]);
+
+  // Publish local timezone & weather into own presence so Dual-Sky & Live Bridge stay synced
+  const syncedTzRef = useRef(false);
+  useEffect(() => {
+    if (!user?.spaceId || !space || syncedTzRef.current) return;
+    if (!weather && !space.presence[user.uid]) return;
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const patch: Partial<LoveSpaceData['presence'][string]> = { timezone: tz };
+    if (weather) {
+      patch.temperatureC = weather.temperatureC;
+      patch.weatherCode = weather.weatherCode;
+    }
+    const existing = space.presence[user.uid];
+    if (
+      existing?.timezone !== patch.timezone ||
+      (weather && existing?.temperatureC !== weather.temperatureC)
+    ) {
+      syncedTzRef.current = true;
+      const merged = {
+        ...(existing || {
+          online: true,
+          typing: false,
+          holdingHand: false,
+          mood: 'inLove' as MoodKey,
+          energy: 80,
+          lastSeen: Date.now()
+        }),
+        ...patch
+      };
+      void syncCloudDoc(user.spaceId, 'presence', user.uid, merged as unknown as Record<string, unknown>);
+    }
+  }, [user?.spaceId, user?.uid, weather?.temperatureC, weather?.weatherCode]);
+
+  // Handle PWA Home Screen Shortcut query params (?tab=chat, ?action=pulse|ai|dualMoment)
+  useEffect(() => {
+    if (!user || !space) return;
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get('tab');
+    const actionParam = params.get('action');
+    if (!tabParam && !actionParam) return;
+    if (tabParam === 'chat' || tabParam === 'letters' || tabParam === 'moments' || tabParam === 'together' || tabParam === 'dashboard') {
+      setActiveTab(tabParam);
+    }
+    if (actionParam === 'ai') setActiveModal('aiCompanion');
+    else if (actionParam === 'dualMoment') setActiveModal('dualMoment');
+    else if (actionParam === 'pulse') {
+      setPulseTick((n) => n + 1);
+      playSoftChime();
+    }
+    window.history.replaceState({}, '', window.location.pathname);
+  }, [Boolean(user), Boolean(space)]);
+
+  // Background PWA Notification alerts for new partner messages & Instant Drops
+  const lastSeenMsgRef = useRef<string | null>(null);
+  const lastSeenDropRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!user || !space) return;
+    const latestMsg = space.messages[space.messages.length - 1];
+    if (latestMsg && lastSeenMsgRef.current && latestMsg.id !== lastSeenMsgRef.current && latestMsg.senderUid !== user.uid) {
+      void dispatchHaloNotification(
+        space.config.memberProfiles[latestMsg.senderUid]?.displayName || 'Halo',
+        latestMsg.refTitle || latestMsg.text,
+        'halo-msg'
+      );
+    }
+    if (latestMsg) lastSeenMsgRef.current = latestMsg.id;
+
+    const drop = space.config.latestDrop;
+    if (drop && lastSeenDropRef.current && drop.createdAt !== lastSeenDropRef.current && drop.authorUid !== user.uid) {
+      void dispatchHaloNotification(
+        'Halo · Instant Drop',
+        drop.caption || 'New live moment waiting for you',
+        'halo-drop'
+      );
+    }
+    if (drop) lastSeenDropRef.current = drop.createdAt;
+  }, [space?.messages.length, space?.config.latestDrop?.createdAt, user?.uid]);
 
   const partner = useMemo<PublicUserCard | null>(() => {
     if (!space || !user) return null;

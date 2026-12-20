@@ -1,0 +1,268 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { isLightTheme } from '../data/themes';
+import type { ThemeMode } from '../types';
+
+export interface DualSkyBackdropProps {
+  theme: ThemeMode;
+  myTimezone?: string;
+  partnerTimezone?: string;
+  myRainy?: boolean;
+  partnerRainy?: boolean;
+}
+
+function getHourInTimezone(tz?: string, fallbackOffsetHours = 0): number {
+  const now = new Date();
+  if (tz) {
+    try {
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: tz,
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false
+      }).formatToParts(now);
+      const h = Number(parts.find((p) => p.type === 'hour')?.value ?? '12');
+      const m = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+      if (Number.isFinite(h) && Number.isFinite(m)) return (h % 24) + m / 60;
+    } catch {
+      // fall through
+    }
+  }
+  return (now.getHours() + now.getMinutes() / 60 + fallbackOffsetHours + 24) % 24;
+}
+
+const VERT_SRC = `
+attribute vec2 aPos;
+varying vec2 vUv;
+void main() {
+  vUv = aPos * 0.5 + 0.5;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}
+`;
+
+const FRAG_SRC = `
+precision mediump float;
+varying vec2 vUv;
+uniform float uTime;
+uniform float uMyHour;
+uniform float uPartnerHour;
+uniform float uMyRain;
+uniform float uPartnerRain;
+uniform float uLight;
+
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+}
+
+vec3 skyPalette(float hour, float y, float lightMode) {
+  // Smooth blend between night, dawn, day, and dusk atmospheres
+  float t = hour / 24.0;
+  float dusk = exp(-pow((hour - 18.5) / 2.6, 2.0));
+  float dawn = exp(-pow((hour - 6.5) / 2.4, 2.0));
+  float day = clamp(sin((t - 0.25) * 6.28318) * 1.15, 0.0, 1.0);
+
+  vec3 nightTop = vec3(0.03, 0.04, 0.09);
+  vec3 nightBot = vec3(0.11, 0.07, 0.20);
+  vec3 dayTop = lightMode > 0.5 ? vec3(0.84, 0.90, 0.98) : vec3(0.09, 0.14, 0.28);
+  vec3 dayBot = lightMode > 0.5 ? vec3(0.98, 0.93, 0.90) : vec3(0.18, 0.15, 0.29);
+  vec3 warmGlow = lightMode > 0.5 ? vec3(0.98, 0.78, 0.72) : vec3(0.58, 0.22, 0.36);
+
+  vec3 top = mix(nightTop, dayTop, day);
+  vec3 bot = mix(nightBot, dayBot, day);
+  bot = mix(bot, warmGlow, clamp(dawn * 0.72 + dusk * 0.85, 0.0, 0.88));
+  if (lightMode > 0.5) {
+    top = mix(vec3(0.93, 0.91, 0.96), top, 0.7);
+    bot = mix(vec3(0.98, 0.92, 0.89), bot, 0.75);
+  }
+  return mix(bot, top, smoothstep(0.0, 1.0, y));
+}
+
+float rainStreaks(vec2 uv, float t) {
+  vec2 st = uv * vec2(26.0, 6.0);
+  st.x += st.y * 0.22;
+  vec2 id = floor(st);
+  vec2 f = fract(st);
+  float n = hash(id);
+  float y = fract(f.y + t * (1.2 + n * 0.8) + n);
+  float line = smoothstep(0.06, 0.0, abs(f.x - 0.5)) * smoothstep(0.45, 0.0, y);
+  return line * step(0.62, n);
+}
+
+void main() {
+  float blend = smoothstep(0.12, 0.88, vUv.x + sin(vUv.y * 3.0 + uTime * 0.18) * 0.06);
+  vec3 leftSky = skyPalette(uMyHour, vUv.y, uLight);
+  vec3 rightSky = skyPalette(uPartnerHour, vUv.y, uLight);
+  vec3 col = mix(leftSky, rightSky, blend);
+
+  // Subtle star shimmer on night sides
+  float leftNight = 1.0 - clamp(sin(((uMyHour / 24.0) - 0.25) * 6.28318) * 1.6, 0.0, 1.0);
+  float rightNight = 1.0 - clamp(sin(((uPartnerHour / 24.0) - 0.25) * 6.28318) * 1.6, 0.0, 1.0);
+  float nightAmt = mix(leftNight, rightNight, blend) * (1.0 - uLight);
+  if (nightAmt > 0.15) {
+    vec2 starGrid = floor(vUv * vec2(78.0, 44.0));
+    float s = hash(starGrid);
+    if (s > 0.976) {
+      float twinkle = 0.5 + 0.5 * sin(uTime * (1.4 + s * 2.0) + s * 50.0);
+      col += vec3(0.95, 0.90, 1.0) * twinkle * nightAmt * 0.35;
+    }
+  }
+
+  // Soft horizon rain shimmer per partner sky
+  float rainAmt = mix(uMyRain, uPartnerRain, blend);
+  if (rainAmt > 0.1) {
+    col += vec3(0.76, 0.86, 1.0) * rainStreaks(vUv, uTime) * rainAmt * (uLight > 0.5 ? 0.14 : 0.20);
+  }
+
+  float alpha = uLight > 0.5 ? 0.34 : 0.52;
+  gl_FragColor = vec4(col, alpha);
+}
+`;
+
+export const DualSkyBackdrop: React.FC<DualSkyBackdropProps> = ({
+  theme,
+  myTimezone,
+  partnerTimezone,
+  myRainy = false,
+  partnerRainy = false
+}) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [fallback, setFallback] = useState(false);
+  const stateRef = useRef({ theme, myTimezone, partnerTimezone, myRainy, partnerRainy });
+
+  useEffect(() => {
+    stateRef.current = { theme, myTimezone, partnerTimezone, myRainy, partnerRainy };
+  }, [theme, myTimezone, partnerTimezone, myRainy, partnerRainy]);
+
+  useEffect(() => {
+    if (fallback) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const gl = canvas.getContext('webgl', { alpha: true, antialias: false, depth: false });
+    if (!gl) {
+      setFallback(true);
+      return;
+    }
+
+    const compile = (type: number, src: string) => {
+      const sh = gl.createShader(type);
+      if (!sh) return null;
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+        gl.deleteShader(sh);
+        return null;
+      }
+      return sh;
+    };
+
+    const vs = compile(gl.VERTEX_SHADER, VERT_SRC);
+    const fs = compile(gl.FRAGMENT_SHADER, FRAG_SRC);
+    if (!vs || !fs) {
+      setFallback(true);
+      return;
+    }
+    const prog = gl.createProgram();
+    if (!prog) {
+      setFallback(true);
+      return;
+    }
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      setFallback(true);
+      return;
+    }
+    gl.useProgram(prog);
+
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const aPos = gl.getAttribLocation(prog, 'aPos');
+    gl.enableVertexAttribArray(aPos);
+    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+    const uTime = gl.getUniformLocation(prog, 'uTime');
+    const uMyHour = gl.getUniformLocation(prog, 'uMyHour');
+    const uPartnerHour = gl.getUniformLocation(prog, 'uPartnerHour');
+    const uMyRain = gl.getUniformLocation(prog, 'uMyRain');
+    const uPartnerRain = gl.getUniformLocation(prog, 'uPartnerRain');
+    const uLight = gl.getUniformLocation(prog, 'uLight');
+
+    const resize = () => {
+      // DPR capped strictly at 0.75-1.0 for ultra-fast GPU fill-rate on mobile & desktop
+      const scale = Math.min(window.innerWidth < 768 ? 0.55 : 0.7, 1.0);
+      canvas.width = Math.max(240, Math.floor(window.innerWidth * scale));
+      canvas.height = Math.max(160, Math.floor(window.innerHeight * scale));
+      gl.viewport(0, 0, canvas.width, canvas.height);
+    };
+    resize();
+    window.addEventListener('resize', resize, { passive: true });
+
+    let raf = 0;
+    let last = 0;
+    const start = performance.now();
+    let disposed = false;
+
+    const frame = (now: number) => {
+      if (disposed || document.hidden) {
+        raf = 0;
+        return;
+      }
+      if (now - last < 50) {
+        raf = requestAnimationFrame(frame);
+        return;
+      }
+      last = now;
+      const s = stateRef.current;
+      gl.uniform1f(uTime, (now - start) * 0.001);
+      gl.uniform1f(uMyHour, getHourInTimezone(s.myTimezone, 0));
+      gl.uniform1f(uPartnerHour, getHourInTimezone(s.partnerTimezone, 2));
+      gl.uniform1f(uMyRain, s.myRainy ? 1 : 0);
+      gl.uniform1f(uPartnerRain, s.partnerRainy ? 1 : 0);
+      gl.uniform1f(uLight, isLightTheme(s.theme) ? 1 : 0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      raf = requestAnimationFrame(frame);
+    };
+
+    const onVis = () => {
+      if (!document.hidden && !raf && !disposed) raf = requestAnimationFrame(frame);
+    };
+    document.addEventListener('visibilitychange', onVis);
+    raf = requestAnimationFrame(frame);
+
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', resize);
+      document.removeEventListener('visibilitychange', onVis);
+      gl.deleteBuffer(buf);
+      gl.deleteProgram(prog);
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+    };
+  }, [fallback]);
+
+  if (fallback) {
+    return (
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0 opacity-35"
+        style={{
+          background:
+            'linear-gradient(120deg, rgb(var(--c-rose) / 0.16), rgb(var(--c-violet) / 0.14), rgb(var(--c-peach) / 0.12))'
+        }}
+      />
+    );
+  }
+
+  return (
+    <canvas
+      ref={canvasRef}
+      data-testid="dual-sky-canvas"
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-0 z-0 h-full w-full"
+    />
+  );
+};
+
+export default DualSkyBackdrop;

@@ -1350,3 +1350,200 @@ export async function askLoveCompanionAdvanced(
     source: fallback.source
   };
 }
+
+/* -------------------- 20. AI Couple Micro-Game Quiz -------------------- */
+export async function generateCoupleQuizQuestion(
+  me: { name: string; bio?: string; loveLanguage?: string; favoriteSong?: string; favoriteDrink?: string; city?: string },
+  partner: { name: string; bio?: string; loveLanguage?: string; favoriteSong?: string; favoriteDrink?: string; city?: string },
+  recentMemories: string[],
+  lang: Lang
+): Promise<{
+  question: string;
+  options: string[];
+  correctIndex: number;
+  source: 'gemini' | 'offline';
+}> {
+  const seed = Math.floor(Math.random() * 99999);
+  const aiRes = await callGeminiJson<{
+    question: string;
+    options: string[];
+    correctIndex: number;
+  }>(
+    `${SYSTEM_RULE}\nCreative seed #${seed}. Respond in "${lang}". Create ONE fun, warm, playful multiple-choice "How well do we know each other?" quiz question with exactly 4 short options about this couple.\nContext: ${me.name} (city:${me.city || ''}, drink:${me.favoriteDrink || ''}, song:${me.favoriteSong || ''}, love:${me.loveLanguage || ''}, bio:${me.bio || ''}); ${partner.name} (city:${partner.city || ''}, drink:${partner.favoriteDrink || ''}, song:${partner.favoriteSong || ''}, love:${partner.loveLanguage || ''}, bio:${partner.bio || ''}); memories: ${recentMemories.slice(0, 5).join(' | ')}.\nReturn ONLY JSON: {"question":"...","options":["...","...","...","..."],"correctIndex":0}.`,
+    undefined,
+    0.92
+  );
+  if (aiRes?.question && Array.isArray(aiRes.options) && aiRes.options.length === 4) {
+    const idx = Math.max(0, Math.min(3, Math.floor(Number(aiRes.correctIndex) || 0)));
+    return { question: aiRes.question, options: aiRes.options.map(String), correctIndex: idx, source: 'gemini' };
+  }
+  const pool: Record<Lang, Array<{ question: string; options: string[]; correctIndex: number }>> = {
+    en: [
+      {
+        question: `What is ${partner.name}'s instant comfort ritual on a rainy evening?`,
+        options: ['Warm tea & music', 'Late-night walk', 'Cozy movie marathon', 'Deep phone call'],
+        correctIndex: 0
+      },
+      {
+        question: 'Which tiny gesture makes us feel closest across any distance?',
+        options: ['A surprise voice note', 'Sharing a sunset photo', 'Sending a heartbeat pulse', 'An old inside joke'],
+        correctIndex: 2
+      },
+      {
+        question: 'If we teleported right now for 2 hours, where would we go?',
+        options: ['Seaside café at dusk', 'Quiet mountain cabin', 'Night street-food market', 'Bookstore & espresso'],
+        correctIndex: 0
+      }
+    ],
+    fa: [
+      {
+        question: `آرامش‌بخش‌ترین برنامه ${partner.name} توی یک عصر بارانی چیه؟`,
+        options: ['چای گرم و موسیقی', 'قدم‌زدن شبانه', 'فیلم دنج دونفره', 'تماس طولانی'],
+        correctIndex: 0
+      },
+      {
+        question: 'کدام حرکت کوچک از دور هم فوری ما را نزدیک‌تر می‌کند؟',
+        options: ['یک ویس غافلگیرکننده', 'ارسال عکس غروب', 'فرستادن ضربان قلب', 'یک شوخی قدیمی'],
+        correctIndex: 2
+      },
+      {
+        question: 'اگر الان ۲ ساعت به هر جایی تلپورت می‌کردیم کجا می‌رفتیم؟',
+        options: ['کافه کنار دریا در غروب', 'کلبه آرام کوهستان', 'خیابان پر از کافه و نور', 'کتاب‌فروشی و قهوه'],
+        correctIndex: 0
+      }
+    ],
+    it: [
+      {
+        question: `Qual è il rituale preferito di ${partner.name} in una sera di pioggia?`,
+        options: ['Tè caldo e musica', 'Passeggiata notturna', 'Film sul divano', 'Chiamata lunga'],
+        correctIndex: 0
+      },
+      {
+        question: 'Quale piccolo gesto ci avvicina subito anche a distanza?',
+        options: ['Un vocale a sorpresa', 'Una foto del tramonto', 'Un battito live', 'Una battuta segreta'],
+        correctIndex: 2
+      }
+    ],
+    tr: [
+      {
+        question: `${partner.name} yağmurlu bir akşamda en çok neyi sever?`,
+        options: ['Sıcak çay ve müzik', 'Gece yürüyüşü', 'Rahat film maratonu', 'Uzun telefon sohbeti'],
+        correctIndex: 0
+      },
+      {
+        question: 'Mesafeyi anında kapatan en küçük jest hangisi?',
+        options: ['Sürpriz sesli not', 'Gün batımı fotoğrafı', 'Canlı kalp atışı', 'Eski bir şakamız'],
+        correctIndex: 2
+      }
+    ]
+  };
+  return { ...pickRotatingFallback(pool[lang] || pool.en), source: 'offline' };
+}
+
+/* -------------------- 21. AI Daily Summary Voice Card -------------------- */
+export async function generateDailySummaryCard(
+  inputText: string,
+  audioDataUrl: string | undefined,
+  myName: string,
+  partnerName: string,
+  mood: string,
+  lang: Lang
+): Promise<{
+  headline: string;
+  emoji: string;
+  summary: string;
+  sweetQuestion: string;
+  source: 'gemini' | 'offline';
+}> {
+  const hint = audioDataUrl
+    ? 'Listen closely to the attached voice reflection about the user’s day (if provided) plus any text note.'
+    : '';
+  const aiRes = await callGeminiJson<{
+    headline: string;
+    emoji: string;
+    summary: string;
+    sweetQuestion: string;
+  }>(
+    `${SYSTEM_RULE}\nRespond in "${lang}". Turn ${myName}'s quick reflection into a poetic, intimate "My Day Card" for ${partnerName}. Current mood: ${mood}. ${hint}\nNote: "${inputText || '(voice attached)'}"\nReturn ONLY JSON: {"headline":"max 6 words poetic title","emoji":"1 fitting emoji","summary":"2 warm understated sentences capturing their day","sweetQuestion":"1 short gentle question for ${partnerName}"}.`,
+    audioDataUrl,
+    0.85
+  );
+  if (aiRes?.headline && aiRes?.summary) {
+    return {
+      headline: aiRes.headline,
+      emoji: aiRes.emoji || '✨',
+      summary: aiRes.summary,
+      sweetQuestion: aiRes.sweetQuestion || '',
+      source: 'gemini'
+    };
+  }
+  return {
+    headline: lang === 'fa' ? `خلاصه آرام امروز ${myName}` : `${myName}’s Day in Soft Focus`,
+    emoji: '🌙',
+    summary:
+      inputText.trim() ||
+      (lang === 'fa'
+        ? 'روزی که با فکر به تو گذشت و حالا دنبال یک لحظه آرام کنار هم هستم.'
+        : 'A full day of small moments, carrying a quiet thought of you through every hour.'),
+    sweetQuestion:
+      lang === 'fa'
+        ? `بهترین لحظه امروزت چی بود، ${partnerName}؟`
+        : `What was the brightest minute of your day, ${partnerName}?`,
+    source: 'offline'
+  };
+}
+
+/* -------------------- 22. AI Memory Reel Narration -------------------- */
+export async function compileMemoryReelNarration(
+  monthLabel: string,
+  coupleTitle: string,
+  memories: string[],
+  stats: { days: number; memories: number; letters: number; messages: number },
+  lang: Lang
+): Promise<{
+  openingLine: string;
+  closingLine: string;
+  captionLines: string[];
+  source: 'gemini' | 'offline';
+}> {
+  const aiRes = await callGeminiJson<{
+    openingLine: string;
+    closingLine: string;
+    captionLines: string[];
+  }>(
+    `${SYSTEM_RULE}\nRespond in "${lang}". Write cinematic, minimalist story captions (like Spotify Wrapped for a couple) for "${coupleTitle}" in ${monthLabel} (Gregorian).\nStats: ${stats.days} days, ${stats.memories} memories, ${stats.letters} letters, ${stats.messages} messages.\nMemories: ${memories.slice(0, 6).join(' | ')}.\nReturn ONLY JSON: {"openingLine":"short poetic opening (max 10 words)","closingLine":"short warm closing (max 10 words)","captionLines":["3 short evocative lines (max 12 words each)"]}.`,
+    undefined,
+    0.9
+  );
+  if (aiRes?.openingLine && aiRes?.closingLine) {
+    return {
+      openingLine: aiRes.openingLine,
+      closingLine: aiRes.closingLine,
+      captionLines: Array.isArray(aiRes.captionLines) ? aiRes.captionLines.slice(0, 3) : [],
+      source: 'gemini'
+    };
+  }
+  return {
+    openingLine:
+      lang === 'fa'
+        ? `داستان ${coupleTitle} در ${monthLabel}`
+        : `${coupleTitle} — ${monthLabel} in light`,
+    closingLine:
+      lang === 'fa'
+        ? 'و هنوز بهترین فصل‌ها پیش روی ماست.'
+        : 'And every quiet day still writes the best part.',
+    captionLines:
+      lang === 'fa'
+        ? [
+            `${stats.days} روز کنار هم، نزدیک‌تر از همیشه`,
+            `${stats.messages} پیام و ضربان زنده میان دو قلب`,
+            `${stats.memories} خاطره ماندگار در قاب زمان`
+          ]
+        : [
+            `${stats.days} days close across every mile`,
+            `${stats.messages} messages & pulses keeping us near`,
+            `${stats.memories} luminous memories kept forever`
+          ],
+    source: 'offline'
+  };
+}

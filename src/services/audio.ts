@@ -306,3 +306,213 @@ export function triggerGentleHaptic(pattern: number | number[] = 18): void {
     // ignore
   }
 }
+
+/**
+ * Multi-scene procedural Web Audio engine for Halo Sync Lounge.
+ * Supports: 'rain' | 'fireplace' | 'ocean' | 'cafe' | 'night' | 'off'.
+ * Zero external downloads required — works completely offline on iOS Safari & Chrome.
+ */
+class SyncLoungeAudioEngine {
+  private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private nodes: AudioNode[] = [];
+  private currentScene: string = 'off';
+  private lfoTimer: number | null = null;
+
+  private ensureContext(): AudioContext | null {
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return null;
+      if (!this.ctx) this.ctx = new AudioCtx();
+      if (this.ctx.state === 'suspended') void this.ctx.resume();
+      return this.ctx;
+    } catch {
+      return null;
+    }
+  }
+
+  private createNoiseBuffer(ctx: AudioContext, seconds = 3, brown = false): AudioBuffer {
+    const size = ctx.sampleRate * seconds;
+    const buf = ctx.createBuffer(1, size, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    let last = 0;
+    let b0 = 0, b1 = 0, b2 = 0;
+    for (let i = 0; i < size; i++) {
+      const white = Math.random() * 2 - 1;
+      if (brown) {
+        data[i] = (last + 0.02 * white) / 1.02;
+        last = data[i];
+        data[i] *= 2.8;
+      } else {
+        b0 = 0.997 * b0 + white * 0.029;
+        b1 = 0.985 * b1 + white * 0.032;
+        b2 = 0.95 * b2 + white * 0.048;
+        data[i] = (b0 + b1 + b2) * 0.25;
+      }
+    }
+    return buf;
+  }
+
+  play(scene: string): void {
+    if (scene === 'off') {
+      this.stop();
+      return;
+    }
+    if (this.currentScene === scene) return;
+    this.stop();
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(0.0001, ctx.currentTime);
+    master.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + 1.0);
+    master.connect(ctx.destination);
+    this.masterGain = master;
+    this.currentScene = scene;
+
+    const tracked: AudioNode[] = [];
+
+    if (scene === 'rain') {
+      const src = ctx.createBufferSource();
+      src.buffer = this.createNoiseBuffer(ctx, 3, false);
+      src.loop = true;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 1050;
+      src.connect(lp);
+      lp.connect(master);
+      src.start();
+      tracked.push(src, lp);
+    } else if (scene === 'fireplace') {
+      const src = ctx.createBufferSource();
+      src.buffer = this.createNoiseBuffer(ctx, 3, true);
+      src.loop = true;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 420;
+      src.connect(lp);
+      lp.connect(master);
+      src.start();
+      tracked.push(src, lp);
+      // Warm crackle pops
+      this.lfoTimer = window.setInterval(() => {
+        if (!this.ctx || !this.masterGain || this.currentScene !== 'fireplace') return;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.value = 180 + Math.random() * 680;
+        g.gain.setValueAtTime(0.0001, this.ctx.currentTime);
+        g.gain.linearRampToValueAtTime(0.05 + Math.random() * 0.06, this.ctx.currentTime + 0.005);
+        g.gain.exponentialRampToValueAtTime(0.0001, this.ctx.currentTime + 0.065);
+        osc.connect(g);
+        g.connect(this.masterGain);
+        osc.start();
+        osc.stop(this.ctx.currentTime + 0.075);
+      }, 280);
+    } else if (scene === 'ocean') {
+      const src = ctx.createBufferSource();
+      src.buffer = this.createNoiseBuffer(ctx, 4, true);
+      src.loop = true;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 520;
+      const lfo = ctx.createOscillator();
+      const lfoGain = ctx.createGain();
+      lfo.frequency.value = 0.14;
+      lfoGain.gain.value = 280;
+      lfo.connect(lfoGain);
+      lfoGain.connect(lp.frequency);
+      src.connect(lp);
+      lp.connect(master);
+      src.start();
+      lfo.start();
+      tracked.push(src, lp, lfo, lfoGain);
+    } else if (scene === 'cafe') {
+      const src = ctx.createBufferSource();
+      src.buffer = this.createNoiseBuffer(ctx, 3, false);
+      src.loop = true;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 640;
+      bp.Q.value = 0.7;
+      src.connect(bp);
+      bp.connect(master);
+      src.start();
+      // Subtle warm chord murmur
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 196;
+      g.gain.value = 0.04;
+      osc.connect(g);
+      g.connect(master);
+      osc.start();
+      tracked.push(src, bp, osc, g);
+    } else if (scene === 'night') {
+      const freqs = [146.83, 220.0, 261.63, 329.63]; // Dm7 dreamy night
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 460;
+      lp.connect(master);
+      freqs.forEach((f, i) => {
+        const osc = ctx.createOscillator();
+        osc.type = i % 2 === 0 ? 'sine' : 'triangle';
+        osc.frequency.value = f;
+        const g = ctx.createGain();
+        g.gain.value = 0.09;
+        osc.connect(g);
+        g.connect(lp);
+        osc.start();
+        tracked.push(osc, g);
+      });
+      tracked.push(lp);
+    }
+
+    this.nodes = tracked;
+  }
+
+  stop(): void {
+    if (this.lfoTimer) {
+      window.clearInterval(this.lfoTimer);
+      this.lfoTimer = null;
+    }
+    const prevNodes = this.nodes;
+    const prevGain = this.masterGain;
+    const ctx = this.ctx;
+    this.nodes = [];
+    this.masterGain = null;
+    this.currentScene = 'off';
+    if (prevGain && ctx) {
+      try {
+        prevGain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.3);
+      } catch {
+        // ignore
+      }
+      window.setTimeout(() => {
+        prevNodes.forEach((n) => {
+          try {
+            if ('stop' in n && typeof (n as OscillatorNode).stop === 'function') {
+              (n as OscillatorNode).stop();
+            }
+            n.disconnect();
+          } catch {
+            // ignore
+          }
+        });
+        try {
+          prevGain.disconnect();
+        } catch {
+          // ignore
+        }
+      }, 340);
+    }
+  }
+
+  getScene(): string {
+    return this.currentScene;
+  }
+}
+
+export const loungeAudioEngine = new SyncLoungeAudioEngine();

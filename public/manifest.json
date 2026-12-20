@@ -1,4 +1,5 @@
 {
+  "id": "./",
   "name": "Halo — Where we stay close.",
   "short_name": "Halo",
   "description": "Where we stay close.",
@@ -19,6 +20,32 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Chat",
+      "short_name": "Chat",
+      "url": "./?tab=chat",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Send Heartbeat",
+      "short_name": "Pulse",
+      "url": "./?action=pulse",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Halo AI",
+      "short_name": "AI",
+      "url": "./?action=ai",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Dual Moment",
+      "short_name": "Dual",
+      "url": "./?action=dualMoment",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
     }
   ]
 }

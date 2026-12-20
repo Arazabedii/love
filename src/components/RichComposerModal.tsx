@@ -1,12 +1,12 @@
 import React, { useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { CloudRain, Image as ImageIcon, Mic, Sparkles, Square, X } from 'lucide-react';
+import { CalendarClock, CloudRain, Heart, Image as ImageIcon, MapPin, Mic, Sparkles, Square, X } from 'lucide-react';
 import { useLove } from '../context/LoveContext';
 import { getPreferredAudioMimeType } from '../services/audio';
 import { uploadMediaAsset } from '../services/firebase';
 import { draftRichContent, translateText } from '../services/gemini';
 import { formatDateKey } from '../utils/dates';
-import type { ComposerKind } from '../types';
+import type { ComposerKind, MoodKey } from '../types';
 import { SPATIAL_EASE } from './GlassUI';
 
 export const RichComposerModal: React.FC = () => {
@@ -33,6 +33,9 @@ export const RichComposerModal: React.FC = () => {
   const [dateIso, setDateIso] = useState(formatDateKey());
   const [unlockDate, setUnlockDate] = useState('');
   const [unlockOnRain, setUnlockOnRain] = useState(false);
+  const [capsuleLockMode, setCapsuleLockMode] = useState<'date' | 'rain' | 'mood' | 'place'>('date');
+  const [unlockMood, setUnlockMood] = useState<MoodKey>('missingYou');
+  const [unlockPlaceLabel, setUnlockPlaceLabel] = useState('');
   const [url, setUrl] = useState('');
   const [imageUrl, setImageUrl] = useState<string | undefined>();
   const [shareInChat, setShareInChat] = useState(true);
@@ -128,14 +131,29 @@ export const RichComposerModal: React.FC = () => {
       }
 
       if (kind === 'letter' || kind === 'capsule') {
+        const myPres = space?.presence && Object.values(space.presence).find((p) => typeof p.lat === 'number' && typeof p.lng === 'number');
+        const placeLat = myPres?.lat ?? space?.config.weatherLocation.lat ?? 41.0082;
+        const placeLng = myPres?.lng ?? space?.config.weatherLocation.lng ?? 28.9784;
+        const useRain = kind === 'capsule' && (capsuleLockMode === 'rain' || unlockOnRain);
+        const useMood = kind === 'capsule' && capsuleLockMode === 'mood';
+        const usePlace = kind === 'capsule' && capsuleLockMode === 'place';
         addEnvelope(
           {
             type: kind === 'capsule' ? 'capsule' : 'openWhen',
             title: title.trim(),
             subtitle: subtitle.trim() || undefined,
             body: body.trim() || title.trim(),
-            unlockDate: kind === 'capsule' && !unlockOnRain && unlockDate ? unlockDate : undefined,
-            unlockOnRain: kind === 'capsule' ? unlockOnRain : undefined,
+            unlockDate: kind === 'capsule' && capsuleLockMode === 'date' && unlockDate ? unlockDate : undefined,
+            unlockOnRain: useRain || undefined,
+            unlockMood: useMood ? unlockMood : undefined,
+            unlockPlace: usePlace
+              ? {
+                  label: unlockPlaceLabel.trim() || space?.config.weatherLocation.city || 'Our Spot',
+                  lat: placeLat,
+                  lng: placeLng,
+                  radiusKm: 5
+                }
+              : undefined,
             audioUrl,
             audioDurationSec: audioUrl ? Math.max(1, audioSec) : undefined,
             translations
@@ -295,23 +313,67 @@ export const RichComposerModal: React.FC = () => {
           )}
 
           {kind === 'capsule' && (
-            <div className="surface-inset space-y-2 rounded-2xl p-3">
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-ink">
-                <input
-                  type="checkbox"
-                  checked={unlockOnRain}
-                  onChange={(e) => setUnlockOnRain(e.target.checked)}
-                  className="accent-rosefx"
-                />
-                <CloudRain className="h-4 w-4 text-violetfx" />
-                <span>{t.modals.unlockOnRain}</span>
-              </label>
-              {!unlockOnRain && (
+            <div className="surface-inset space-y-2.5 rounded-2xl p-3">
+              <div className="grid grid-cols-4 gap-1 text-[10px] font-semibold">
+                {([
+                  { id: 'date' as const, icon: CalendarClock, label: t.halo.lockDate },
+                  { id: 'rain' as const, icon: CloudRain, label: t.halo.lockRain },
+                  { id: 'mood' as const, icon: Heart, label: t.halo.lockMood },
+                  { id: 'place' as const, icon: MapPin, label: t.halo.lockPlace }
+                ]).map(({ id, icon: Icon, label }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    data-testid={`capsule-lock-${id}`}
+                    onClick={() => {
+                      setCapsuleLockMode(id);
+                      setUnlockOnRain(id === 'rain');
+                    }}
+                    className={`flex flex-col items-center gap-1 rounded-xl py-1.5 transition ${
+                      capsuleLockMode === id
+                        ? 'bg-gradient-to-br from-rosefx to-violetfx text-white'
+                        : 'surface-chip text-muted hover:text-ink'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span className="truncate max-w-full px-1">{label}</span>
+                  </button>
+                ))}
+              </div>
+
+              {capsuleLockMode === 'date' && (
                 <input
                   type="date"
                   value={unlockDate}
                   onChange={(e) => setUnlockDate(e.target.value)}
                   className="glass-input w-full rounded-xl px-3 py-2 text-sm"
+                />
+              )}
+              {capsuleLockMode === 'rain' && (
+                <p className="text-[11px] text-muted">{t.modals.unlockOnRain}</p>
+              )}
+              {capsuleLockMode === 'mood' && (
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(['inLove', 'missingYou', 'cozy', 'playful', 'hug', 'calm'] as MoodKey[]).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setUnlockMood(m)}
+                      className={`rounded-xl py-1.5 text-[10px] font-semibold transition ${
+                        unlockMood === m ? 'pill-active text-ink' : 'surface-chip text-muted'
+                      }`}
+                    >
+                      {t.moods[m]}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {capsuleLockMode === 'place' && (
+                <input
+                  value={unlockPlaceLabel}
+                  onChange={(e) => setUnlockPlaceLabel(e.target.value)}
+                  placeholder={space?.config.weatherLocation.city || t.modals.fieldPlace}
+                  className="glass-input w-full rounded-xl px-3 py-2 text-xs"
                 />
               )}
             </div>

@@ -102,6 +102,7 @@ export const AvatarOrb: React.FC<{
         <img
           src={photoUrl}
           alt={name}
+          decoding="async"
           className={`${dims} rounded-full object-cover ring-2 ring-white/20 shadow-card`}
         />
       ) : (

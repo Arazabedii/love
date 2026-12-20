@@ -9,6 +9,7 @@ import {
   Image as ImageIcon,
   LocateFixed,
   MapPin,
+  Play,
   Plus,
   Printer,
   Search,
@@ -442,6 +443,7 @@ export const MomentsView: React.FC = () => {
     space,
     momentsSubTab: tab,
     setMomentsSubTab: setTab,
+    setActiveModal,
     openComposer,
     addMemory,
     addMonthlyIssue,
@@ -466,6 +468,7 @@ export const MomentsView: React.FC = () => {
   const [drawnNote, setDrawnNote] = useState<string | null>(null);
   const [jarAiBusy, setJarAiBusy] = useState(false);
   const [atlasAiBusy, setAtlasAiBusy] = useState(false);
+  const [zoomMemory, setZoomMemory] = useState<Memory | null>(null);
 
   if (!user || !space) return null;
 
@@ -641,24 +644,66 @@ export const MomentsView: React.FC = () => {
                 <p className="text-sm text-muted">{t.moments.addMemory}</p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                {space.memories.map((m) => (
-                  <FlipPhotoCard3D
-                    key={m.id}
-                    imageUrl={m.imageUrl}
-                    title={(showTrans[m.id] && m.translations?.[lang]?.title) || m.title}
-                    dateText={formatGregorianDate(m.dateIso, lang, 'medium')}
-                    place={m.place}
-                    story={(showTrans[m.id] && m.translations?.[lang]?.story) || m.story}
-                    authorName={m.authorUid === user.uid ? user.displayName : partner?.displayName || 'Partner'}
-                    flipBackLabel={t.moments.flipBack}
-                    flipFrontLabel={t.moments.flipFront}
-                    onTranslate={() => void handleTranslateMem(m)}
-                    translateLabel={showTrans[m.id] ? t.chat.showOriginal : t.chat.translate}
-                  />
-                ))}
+              <div className="space-y-4">
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    data-testid="play-memory-reel-btn"
+                    onClick={() => setActiveModal('memoryReel')}
+                    className="glass-panel inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-ink hover:border-rosefx/45"
+                  >
+                    <Play className="h-3.5 w-3.5 text-rosefx" />
+                    <span>{t.halo.reelPlayBtn}</span>
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                  {space.memories.map((m) => (
+                    <motion.div
+                      key={m.id}
+                      layoutId={`memory-card-${m.id}`}
+                      className="cv-auto cursor-zoom-in"
+                      onDoubleClick={() => setZoomMemory(m)}
+                    >
+                      <FlipPhotoCard3D
+                        imageUrl={m.imageUrl}
+                        title={(showTrans[m.id] && m.translations?.[lang]?.title) || m.title}
+                        dateText={formatGregorianDate(m.dateIso, lang, 'medium')}
+                        place={m.place}
+                        story={(showTrans[m.id] && m.translations?.[lang]?.story) || m.story}
+                        authorName={m.authorUid === user.uid ? user.displayName : partner?.displayName || 'Partner'}
+                        flipBackLabel={t.moments.flipBack}
+                        flipFrontLabel={t.moments.flipFront}
+                        onTranslate={() => void handleTranslateMem(m)}
+                        translateLabel={showTrans[m.id] ? t.chat.showOriginal : t.chat.translate}
+                      />
+                    </motion.div>
+                  ))}
+                </div>
               </div>
             )}
+            <AnimatePresence>
+              {zoomMemory && (
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  onClick={() => setZoomMemory(null)}
+                  className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
+                >
+                  <motion.div
+                    layoutId={`memory-card-${zoomMemory.id}`}
+                    onClick={(e) => e.stopPropagation()}
+                    className="glass-strong max-w-md overflow-hidden rounded-[28px] p-3 text-center"
+                  >
+                    {zoomMemory.imageUrl && (
+                      <img src={zoomMemory.imageUrl} alt={zoomMemory.title} className="max-h-[64dvh] w-full rounded-2xl object-cover" />
+                    )}
+                    <h3 className="mt-3 font-display text-xl font-semibold text-ink">{zoomMemory.title}</h3>
+                    <p className="mt-1 text-xs text-muted">{zoomMemory.story}</p>
+                  </motion.div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </motion.section>
         )}
 
@@ -691,15 +736,25 @@ export const MomentsView: React.FC = () => {
         {tab === 'magazine' && (
           <motion.section key="magazine" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-4">
             <div className="no-print flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => void handleCompileIssue()}
-                disabled={compiling}
-                className="btn-aurora inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>{compiling ? t.moments.compiling : t.moments.compileIssue}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCompileIssue()}
+                  disabled={compiling}
+                  className="btn-aurora inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>{compiling ? t.moments.compiling : t.moments.compileIssue}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveModal('memoryReel')}
+                  className="glass-panel inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-ink hover:border-rosefx/45"
+                >
+                  <Play className="h-3.5 w-3.5 text-rosefx" />
+                  <span>{t.halo.reelPlayBtn}</span>
+                </button>
+              </div>
               {currentIssue && (
                 <button
                   type="button"

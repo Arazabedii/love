@@ -16,6 +16,7 @@ import { formatGregorianDate, formatGregorianTime } from '../utils/dates';
 import { compressImageToDataUrl } from '../utils/media';
 import type { MoodKey } from '../types';
 import { SpatialScene3D } from './SpatialScene3D';
+import { LiveBridgeCard } from './LiveBridgeCard';
 import { SPATIAL_EASE } from './GlassUI';
 import { BlurFade, BorderBeam, MagneticButton, NumberTicker, SpotlightCard } from './MotionPrimitives';
 import { MotionSticker } from './MotionStickers';
@@ -250,7 +251,8 @@ export const HomeView: React.FC = () => {
                 </button>
               </MagneticButton>
               {latestDrop && (
-                <button
+                <motion.button
+                  layoutId="halo-instant-drop"
                   type="button"
                   onClick={() => setDropPreview(true)}
                   className="group relative h-10 w-10 overflow-hidden rounded-2xl border-2 border-rosefx/50 shadow-glow transition hover:scale-105"
@@ -259,9 +261,10 @@ export const HomeView: React.FC = () => {
                   <img
                     src={latestDrop.imageUrl}
                     alt={latestDrop.caption || ''}
+                    decoding="async"
                     className="h-full w-full object-cover"
                   />
-                </button>
+                </motion.button>
               )}
             </div>
           </div>
@@ -286,7 +289,8 @@ export const HomeView: React.FC = () => {
           onClick={() => setDropPreview(false)}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
         >
-          <div
+          <motion.div
+            layoutId="halo-instant-drop"
             onClick={(e) => e.stopPropagation()}
             className="glass-strong max-w-sm overflow-hidden rounded-[28px] p-3 text-center"
           >
@@ -301,9 +305,12 @@ export const HomeView: React.FC = () => {
             <p className="mt-0.5 text-[11px] text-muted">
               {formatGregorianDate(latestDrop.createdAt, lang, 'medium')} · {formatGregorianTime(latestDrop.createdAt)}
             </p>
-          </div>
+          </motion.div>
         </div>
       )}
+
+      {/* Live 3D Bridge Card (dual cities, ticking times, weather & distance arc) */}
+      <LiveBridgeCard />
 
       {/* Live Mood Switcher with Animated Stickers */}
       <BlurFade delay={0.05} className="mb-6 glass-panel rounded-[26px] p-4 sm:p-5">
@@ -351,22 +358,25 @@ export const HomeView: React.FC = () => {
       </BlurFade>
 
       {/* Quick Ritual Pills with Animated Stickers */}
-      <BlurFade delay={0.08} className="mb-5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+      <BlurFade delay={0.08} className="mb-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
         {([
-          { label: t.halo.canvasTitle, sticker: 'hugSend' as const, action: () => setActiveModal('canvas') },
-          { label: t.home.ritualSoftLanding, sticker: 'calm' as const, action: () => setActiveModal('softLanding') },
-          { label: t.home.ritualEvening, sticker: 'aiSpark' as const, action: () => setActiveModal('eveningCurator') },
-          { label: t.home.ritualJar, sticker: 'gift' as const, action: () => { setMomentsSubTab('jar'); setActiveTab('moments'); } }
-        ]).map(({ label, sticker, action }) => (
+          { id: 'canvas', label: t.halo.canvasTitle, sticker: 'hugSend' as const, action: () => setActiveModal('canvas') },
+          { id: 'dual', label: t.halo.dualTitle, sticker: 'inLove' as const, action: () => setActiveModal('dualMoment') },
+          { id: 'day', label: t.halo.daySummaryTitle, sticker: 'cozy' as const, action: () => setActiveModal('daySummary') },
+          { id: 'soft', label: t.home.ritualSoftLanding, sticker: 'calm' as const, action: () => setActiveModal('softLanding') },
+          { id: 'evening', label: t.home.ritualEvening, sticker: 'aiSpark' as const, action: () => setActiveModal('eveningCurator') },
+          { id: 'jar', label: t.home.ritualJar, sticker: 'gift' as const, action: () => { setMomentsSubTab('jar'); setActiveTab('moments'); } }
+        ]).map(({ id, label, sticker, action }) => (
           <motion.button
-            key={label}
+            key={id}
+            data-testid={`ritual-${id}`}
             type="button"
             whileHover={{ y: -2 }}
             whileTap={{ scale: 0.96 }}
             onClick={action}
-            className="glass-panel flex items-center justify-center gap-2 rounded-2xl px-3 py-3 text-xs font-semibold text-ink transition hover:border-rosefx/45 sm:text-sm"
+            className="glass-panel flex items-center justify-center gap-1.5 rounded-2xl px-2.5 py-3 text-xs font-semibold text-ink transition hover:border-rosefx/45"
           >
-            <MotionSticker name={sticker} size={28} />
+            <MotionSticker name={sticker} size={26} />
             <span className="truncate">{label}</span>
           </motion.button>
         ))}

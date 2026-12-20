@@ -10,7 +10,9 @@ export default defineConfig({
   },
   build: {
     target: 'es2020',
+    cssCodeSplit: true,
     sourcemap: false,
+    modulePreload: { polyfill: false },
     rollupOptions: {
       output: {
         manualChunks: {
@@ -19,6 +21,7 @@ export default defineConfig({
           'three-vendor': ['three'],
           'firebase-core': ['firebase/app', 'firebase/auth'],
           'firebase-firestore': ['firebase/firestore'],
+          'firebase-ai': ['firebase/ai'],
           'map-vendor': ['leaflet'],
           'icons-vendor': ['lucide-react']
         }

@@ -1,16 +1,17 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, type PanInfo } from 'framer-motion';
 import {
   Check,
   Disc3,
   ExternalLink,
   Film,
+  Gamepad2,
   Gift,
+  Headphones,
   Heart,
   Pin,
   Plus,
-  Sparkles,
-  X
+  Sparkles
 } from 'lucide-react';
 import { useLove } from '../context/LoveContext';
 import { padEngine } from '../services/audio';
@@ -20,7 +21,14 @@ import type { Coupon, DateVote } from '../types';
 import { SPATIAL_EASE, SpinningVinyl3D, TiltGlassCard } from './GlassUI';
 import { MotionSticker } from './MotionStickers';
 
-type SubTab = 'watch' | 'coupons' | 'dates' | 'vinyl';
+const SyncLoungePanel = lazy(() =>
+  import('./SyncLoungePanel').then((m) => ({ default: m.SyncLoungePanel }))
+);
+const MicroGamesPanel = lazy(() =>
+  import('./MicroGamesPanel').then((m) => ({ default: m.MicroGamesPanel }))
+);
+
+type SubTab = 'watch' | 'coupons' | 'dates' | 'vinyl' | 'lounge' | 'games';
 
 const HolographicCoupon: React.FC<{
   coupon: Coupon;
@@ -279,7 +287,9 @@ export const TogetherView: React.FC = () => {
     { id: 'coupons', label: t.together.coupons, icon: Gift },
     { id: 'watch', label: t.together.watch, icon: Film },
     { id: 'dates', label: t.together.dates, icon: Heart },
-    { id: 'vinyl', label: t.together.vinyl, icon: Disc3 }
+    { id: 'vinyl', label: t.together.vinyl, icon: Disc3 },
+    { id: 'lounge', label: t.halo.loungeTab, icon: Headphones },
+    { id: 'games', label: t.halo.gamesTab, icon: Gamepad2 }
   ];
 
   return (
@@ -296,6 +306,7 @@ export const TogetherView: React.FC = () => {
           {tabs.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
+              data-testid={`together-tab-${id}`}
               type="button"
               onClick={() => setTab(id)}
               className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 transition ${
@@ -554,6 +565,22 @@ export const TogetherView: React.FC = () => {
                 </div>
               )}
             </div>
+          </motion.section>
+        )}
+
+        {tab === 'lounge' && (
+          <motion.section key="lounge" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+            <Suspense fallback={<div className="glass-panel h-64 animate-pulse rounded-[32px]" />}>
+              <SyncLoungePanel />
+            </Suspense>
+          </motion.section>
+        )}
+
+        {tab === 'games' && (
+          <motion.section key="games" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+            <Suspense fallback={<div className="glass-panel h-64 animate-pulse rounded-[32px]" />}>
+              <MicroGamesPanel />
+            </Suspense>
           </motion.section>
         )}
       </AnimatePresence>

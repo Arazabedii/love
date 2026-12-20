@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Delete } from 'lucide-react';
+import { Delete, Fingerprint } from 'lucide-react';
 import { useLove } from '../context/LoveContext';
 import { playCrystalTap } from '../services/audio';
+import { hasBiometricEnabled, verifyBiometricUnlock } from '../services/biometrics';
 import { HaloMark } from './GlassUI';
 
 export const PIN_HASH_KEY = 'halo_privacy_pin_hash';
@@ -36,19 +37,29 @@ export function isPrivacyBlurEnabled(): boolean {
 
 export const PrivacyLockOverlay: React.FC = () => {
   const { t, user } = useLove();
-  const [locked, setLocked] = useState<boolean>(() => hasPrivacyPin());
+  const [locked, setLocked] = useState<boolean>(() => hasPrivacyPin() || hasBiometricEnabled());
+  const [bioReady, setBioReady] = useState<boolean>(() => hasBiometricEnabled());
   const [shielded, setShielded] = useState(false);
   const [pin, setPin] = useState('');
   const [wrong, setWrong] = useState(false);
 
-  // Sync lock state when PIN is added/removed
+  // Sync lock state when PIN or Biometrics is added/removed
   useEffect(() => {
     const onChange = () => {
-      if (!hasPrivacyPin()) setLocked(false);
+      setBioReady(hasBiometricEnabled());
+      if (!hasPrivacyPin() && !hasBiometricEnabled()) setLocked(false);
     };
     window.addEventListener('halo-privacy-changed', onChange);
     return () => window.removeEventListener('halo-privacy-changed', onChange);
   }, []);
+
+  const handleBiometric = async () => {
+    const ok = await verifyBiometricUnlock();
+    if (ok) {
+      playCrystalTap();
+      setLocked(false);
+    }
+  };
 
   // Optional Tab-Switch Privacy Shield blur
   useEffect(() => {
@@ -154,6 +165,17 @@ export const PrivacyLockOverlay: React.FC = () => {
             )
           )}
         </div>
+
+        {bioReady && (
+          <button
+            type="button"
+            onClick={() => void handleBiometric()}
+            className="btn-aurora mt-6 inline-flex items-center gap-2 rounded-full px-6 py-2.5 text-xs font-semibold"
+          >
+            <Fingerprint className="h-4 w-4" />
+            <span>{t.halo.bioUnlockBtn}</span>
+          </button>
+        )}
       </div>
     );
   }

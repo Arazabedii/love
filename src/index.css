@@ -809,6 +809,11 @@ html[data-theme='espresso'] .love-atlas-map {
   }
 }
 
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 260px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .aurora-blob,
   .animate-vinyl-spin,

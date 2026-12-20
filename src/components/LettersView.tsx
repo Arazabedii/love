@@ -4,9 +4,11 @@ import {
   ArrowLeft,
   CalendarClock,
   CloudRain,
+  Heart,
   Languages,
   Lock,
   Mail,
+  MapPin,
   Pause,
   Play,
   Plus,
@@ -17,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useLove } from '../context/LoveContext';
 import { generateLetterReplyIdea, translateText } from '../services/gemini';
+import { haversineKm } from '../services/location';
 import { formatGregorianDate } from '../utils/dates';
 import type { Envelope } from '../types';
 import { SPATIAL_EASE, TiltGlassCard } from './GlassUI';
@@ -33,6 +36,7 @@ export const LettersView: React.FC = () => {
     weather,
     demoRainPreview,
     setDemoRainPreview,
+    updateMyLiveLocation,
     markEnvelopeRead,
     deleteEnvelope,
     selectedLetterId,
@@ -68,16 +72,54 @@ export const LettersView: React.FC = () => {
     space.envelopes.find((e) => e.id === selectedLetterId) ||
     null;
 
+  const myPresence = space.presence[user.uid];
+
   const lockInfo = (env: Envelope) => {
-    if (env.authorUid === user.uid) return { locked: false, label: '' };
+    if (env.authorUid === user.uid) return { locked: false, label: '', isPlace: false };
+    if (env.unlockMood) {
+      if (myPresence?.mood === env.unlockMood) {
+        return {
+          locked: false,
+          label: t.halo.moodUnlocked.replace('{mood}', t.moods[env.unlockMood]),
+          isPlace: false
+        };
+      }
+      return {
+        locked: true,
+        label: t.halo.lockedMood.replace('{mood}', t.moods[env.unlockMood]),
+        isPlace: false
+      };
+    }
+    if (env.unlockPlace) {
+      const radius = env.unlockPlace.radiusKm || 5;
+      if (typeof myPresence?.lat === 'number' && typeof myPresence?.lng === 'number') {
+        const km = haversineKm(
+          { lat: myPresence.lat, lng: myPresence.lng },
+          { lat: env.unlockPlace.lat, lng: env.unlockPlace.lng }
+        );
+        if (km <= radius) {
+          return {
+            locked: false,
+            label: t.halo.placeUnlocked.replace('{place}', env.unlockPlace.label),
+            isPlace: true
+          };
+        }
+      }
+      return {
+        locked: true,
+        label: t.halo.lockedPlace.replace('{place}', env.unlockPlace.label),
+        isPlace: true
+      };
+    }
     if (env.unlockOnRain) {
       if (isRaining) {
         return {
           locked: false,
-          label: fmt(t.letters.rainReady, { city: space.config.weatherLocation.city })
+          label: fmt(t.letters.rainReady, { city: space.config.weatherLocation.city }),
+          isPlace: false
         };
       }
-      return { locked: true, label: t.letters.lockedRain };
+      return { locked: true, label: t.letters.lockedRain, isPlace: false };
     }
     if (env.unlockDate) {
       const days = Math.ceil((new Date(env.unlockDate).getTime() - Date.now()) / 86_400_000);
@@ -87,11 +129,12 @@ export const LettersView: React.FC = () => {
           label: fmt(t.letters.lockedDate, {
             date: formatGregorianDate(env.unlockDate, lang, 'medium'),
             days
-          })
+          }),
+          isPlace: false
         };
       }
     }
-    return { locked: false, label: '' };
+    return { locked: false, label: '', isPlace: false };
   };
 
   const handleOpen = (env: Envelope) => {
@@ -217,6 +260,10 @@ export const LettersView: React.FC = () => {
                       <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-rosefx/25 to-violetfx/25 text-rosefx">
                         {lock.locked ? (
                           <Lock className="h-5 w-5" />
+                        ) : env.unlockMood ? (
+                          <Heart className="h-5 w-5" />
+                        ) : env.unlockPlace ? (
+                          <MapPin className="h-5 w-5" />
                         ) : env.unlockOnRain ? (
                           <CloudRain className="h-5 w-5" />
                         ) : env.type === 'capsule' ? (
@@ -232,6 +279,19 @@ export const LettersView: React.FC = () => {
                         <p className="truncate text-xs text-muted">
                           {lock.label || env.subtitle || formatGregorianDate(env.createdAt, lang, 'medium')}
                         </p>
+                        {lock.locked && lock.isPlace && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void updateMyLiveLocation(true);
+                            }}
+                            className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-rosefx hover:underline"
+                          >
+                            <MapPin className="h-3 w-3" />
+                            <span>{t.halo.checkPlace}</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                     {scope === 'received' && !env.readAt && !lock.locked && (

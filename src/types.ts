@@ -144,6 +144,13 @@ export interface DailyQuestion {
   createdAt?: number;
 }
 
+export interface EnvelopePlaceLock {
+  label: string;
+  lat: number;
+  lng: number;
+  radiusKm?: number;
+}
+
 export interface Envelope {
   id: string;
   authorUid: string;
@@ -151,6 +158,8 @@ export interface Envelope {
   type: 'openWhen' | 'capsule';
   unlockDate?: string; // YYYY-MM-DD (Gregorian)
   unlockOnRain?: boolean;
+  unlockMood?: MoodKey;
+  unlockPlace?: EnvelopePlaceLock;
   title: string;
   subtitle?: string;
   body: string;
@@ -279,7 +288,51 @@ export interface MemberPresence {
   locationLabel?: string;
   locationUpdatedAt?: number;
   shareLocation?: boolean;
+  timezone?: string;
+  temperatureC?: number;
+  weatherCode?: number;
   lastSeen: number;
+}
+
+export interface DualMomentPhoto {
+  imageUrl: string;
+  caption?: string;
+  takenAt: number;
+}
+
+export interface DualMomentState {
+  id: string;
+  prompt: string;
+  requestedBy: string;
+  requestedAt: number;
+  expiresAt: number;
+  photos: Record<string, DualMomentPhoto>;
+  savedToMemories?: boolean;
+  updatedAt: number;
+}
+
+export type SyncLoungeScene = 'off' | 'rain' | 'fireplace' | 'ocean' | 'cafe' | 'night';
+
+export interface SyncLoungeState {
+  scene: SyncLoungeScene;
+  playing: boolean;
+  startedBy: string;
+  activeUids: string[];
+  lastReaction?: { emoji: string; byUid: string; at: number } | null;
+  updatedAt: number;
+}
+
+export interface MicroGameState {
+  id: string;
+  mode: 'trivia' | 'sketch';
+  question: string;
+  options?: string[];
+  secretWord?: string;
+  correctIndex?: number | null;
+  creatorUid: string;
+  answers: Record<string, string | number>;
+  scores: Record<string, number>;
+  updatedAt: number;
 }
 
 export interface EveningRitualResult {
@@ -328,6 +381,9 @@ export type ActiveModal =
   | null
   | 'holdHands'
   | 'canvas'
+  | 'dualMoment'
+  | 'memoryReel'
+  | 'daySummary'
   | 'softLanding'
   | 'eveningCurator'
   | 'aiCompanion'
