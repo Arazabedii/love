@@ -34,7 +34,7 @@ export const SpringSheet: React.FC<SpringSheetProps> = ({
       exit={{ opacity: 0 }}
       transition={{ duration: 0.2 }}
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 p-0 backdrop-blur-md sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/48 p-0 backdrop-blur-md sm:items-center sm:p-4"
     >
       <motion.div
         initial={{ opacity: 0, y: 42, scale: 0.98 }}
@@ -46,7 +46,7 @@ export const SpringSheet: React.FC<SpringSheetProps> = ({
         dragElastic={{ top: 0.04, bottom: 0.38 }}
         onDragEnd={handleDragEnd}
         onClick={(e) => e.stopPropagation()}
-        className={`glass-strong max-h-[90dvh] w-full ${maxWidthClass} overflow-y-auto rounded-t-[32px] px-5 pb-6 pt-3 sm:rounded-[32px] sm:p-6 ${className}`}
+        className={`glass-modal max-h-[90dvh] w-full ${maxWidthClass} overflow-y-auto rounded-t-[32px] px-5 pb-6 pt-3 sm:rounded-[32px] sm:p-6 ${className}`}
       >
         {showHandle && (
           <div

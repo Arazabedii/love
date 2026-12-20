@@ -130,7 +130,7 @@ void main() {
   float r = fbm(silkUv + q * 1.4 + vec2(-uTime * 0.032, uTime * 0.04));
   float silk = smoothstep(0.32, 0.85, r);
   vec3 silkCol = mix(uThemeA, uThemeB, clamp(q * 1.25, 0.0, 1.0));
-  col = mix(col, silkCol, silk * (uLight > 0.5 ? 0.24 : 0.34));
+  col = mix(col, silkCol, silk * (uLight > 0.5 ? 0.32 : 0.42));
 
   // Delicate circular twinkling stars (never blocky grid squares)
   float leftNight = 1.0 - clamp(sin(((uMyHour / 24.0) - 0.25) * 6.28318) * 1.6, 0.0, 1.0);
@@ -156,7 +156,7 @@ void main() {
     col += vec3(0.78, 0.87, 1.0) * rainStreaks(vUv, uTime) * rainAmt * (uLight > 0.5 ? 0.10 : 0.15);
   }
 
-  float alpha = uLight > 0.5 ? 0.30 : 0.48;
+  float alpha = uLight > 0.5 ? 0.42 : 0.58;
   gl_FragColor = vec4(col, alpha);
 }
 `;

@@ -1,10 +1,11 @@
-const CACHE_NAME = 'halo-v3.0';
+const CACHE_NAME = 'halo-v4.0';
 const STATIC_ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './favicon-v3.png',
-  './icons/halo-v3-192.png',
+  './favicon-v4.svg',
+  './favicon-v4.png',
+  './icons/halo-v4-192.png',
   './stickers/inLove.png',
   './stickers/letter.png',
   './stickers/aiSpark.png'

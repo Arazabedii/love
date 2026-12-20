@@ -14,7 +14,22 @@ import {
 import { useLove } from '../context/LoveContext';
 import { SCENE_MODELS, THEME_LIST } from '../data/themes';
 import { LANG_META, LANG_ORDER } from '../locales';
-import type { SceneModelKey } from '../types';
+import type { Lang, SceneModelKey } from '../types';
+
+const GLASS_LABELS: Record<Lang, { heading: string; liquid: string; frosted: string }> = {
+  en: { heading: 'Glass Style', liquid: 'Liquid Glass', frosted: 'Frosted' },
+  fa: { heading: 'حالت شیشه‌ای', liquid: 'شیشه‌ای مایع', frosted: 'مات کلاسیک' },
+  it: { heading: 'Stile vetro', liquid: 'Vetro liquido', frosted: 'Satinato' },
+  tr: { heading: 'Cam stili', liquid: 'Sıvı cam', frosted: 'Buzlu cam' }
+};
+
+function readGlassMode(): 'liquid' | 'frosted' {
+  try {
+    return localStorage.getItem('halo_glass_mode') === 'frosted' ? 'frosted' : 'liquid';
+  } catch {
+    return 'liquid';
+  }
+}
 import { SPATIAL_EASE } from './GlassUI';
 import { emitSpark } from './MotionPrimitives';
 
@@ -47,7 +62,17 @@ export const ThemeLangControls: React.FC<ThemeLangControlsProps> = ({
 }) => {
   const { lang, setLang, theme, setTheme, sceneModel, setSceneModel, t } = useLove();
   const [openMenu, setOpenMenu] = useState<'lang' | 'theme' | 'scene' | null>(null);
+  const [glassMode, setGlassMode] = useState<'liquid' | 'frosted'>(() => readGlassMode());
   const rootRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    document.documentElement.dataset.glass = glassMode;
+    try {
+      localStorage.setItem('halo_glass_mode', glassMode);
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [glassMode]);
 
   useEffect(() => {
     if (!openMenu) return;
@@ -98,7 +123,7 @@ export const ThemeLangControls: React.FC<ThemeLangControlsProps> = ({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 4, scale: 0.96 }}
               transition={{ duration: 0.18, ease: SPATIAL_EASE }}
-              className={`glass-strong absolute top-full ${popoverPos} z-[70] mt-2 w-40 overflow-hidden rounded-2xl p-1.5 shadow-elevated`}
+              className={`glass-modal absolute top-full ${popoverPos} z-[70] mt-2 w-40 overflow-hidden rounded-2xl p-1.5 shadow-elevated`}
             >
               {LANG_ORDER.map((code) => {
                 const active = lang === code;
@@ -158,7 +183,7 @@ export const ThemeLangControls: React.FC<ThemeLangControlsProps> = ({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 4, scale: 0.96 }}
               transition={{ duration: 0.18, ease: SPATIAL_EASE }}
-              className={`glass-strong absolute top-full ${popoverPos} z-[70] mt-2 w-[310px] sm:w-[348px] rounded-2xl p-2 shadow-elevated`}
+              className={`glass-modal absolute top-full ${popoverPos} z-[70] mt-2 w-[310px] sm:w-[348px] rounded-2xl p-2 shadow-elevated`}
             >
               <p className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
                 {t.dashboard.themesHeading}
@@ -196,6 +221,30 @@ export const ThemeLangControls: React.FC<ThemeLangControlsProps> = ({
                   );
                 })}
               </div>
+
+              <div className="mt-2 border-t theme-divider pt-2">
+                <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
+                  {GLASS_LABELS[lang].heading}
+                </p>
+                <div className="surface-inset grid grid-cols-2 gap-1 rounded-xl p-1">
+                  {(['liquid', 'frosted'] as const).map((mode) => {
+                    const active = glassMode === mode;
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        data-testid={`glass-opt-${mode}`}
+                        onClick={() => setGlassMode(mode)}
+                        className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                          active ? 'pill-active' : 'text-muted hover:text-ink'
+                        }`}
+                      >
+                        {GLASS_LABELS[lang][mode]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </motion.div>
           )}
         </AnimatePresence>
@@ -225,7 +274,7 @@ export const ThemeLangControls: React.FC<ThemeLangControlsProps> = ({
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 4, scale: 0.96 }}
                 transition={{ duration: 0.18, ease: SPATIAL_EASE }}
-                className={`glass-strong absolute top-full ${popoverPos} z-[70] mt-2 w-56 rounded-2xl p-2 shadow-elevated`}
+                className={`glass-modal absolute top-full ${popoverPos} z-[70] mt-2 w-56 rounded-2xl p-2 shadow-elevated`}
               >
                 <p className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
                   {t.scenes.heading}

@@ -25,8 +25,16 @@ export const HaloMark: React.FC<{ size?: number; className?: string }> = ({
       </linearGradient>
     </defs>
     <circle cx="20" cy="20" r="14.5" stroke="url(#haloMarkGrad)" strokeWidth="3.2" opacity="0.95" />
-    <circle cx="20" cy="20" r="8.5" stroke="url(#haloMarkGrad)" strokeWidth="1.4" opacity="0.48" />
+    <circle cx="20" cy="20" r="8.5" stroke="url(#haloMarkGrad)" strokeWidth="1.4" opacity="0.52" />
+    <path
+      d="M 8.5 14 A 14.5 14.5 0 0 1 26 6.8"
+      stroke="#FFFFFF"
+      strokeOpacity="0.82"
+      strokeWidth="1.3"
+      strokeLinecap="round"
+    />
     <circle cx="30.2" cy="9.8" r="2.6" fill="url(#haloMarkGrad)" />
+    <circle cx="30.2" cy="9.8" r="1.15" fill="#FFFFFF" opacity="0.92" />
   </svg>
 );
 
